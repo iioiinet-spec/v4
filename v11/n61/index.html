@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>할리갈리 (Halli Galli)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: #1b5e20;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    h1 { margin-bottom: 10px; text-shadow: 2px 2px 4px rgba(0,0,0,0.5); }
+    .status-bar {
+      margin-bottom: 18px;
+      font-size: 1.1rem;
+      background: rgba(0,0,0,0.35);
+      padding: 10px 20px;
+      border-radius: 20px;
+      text-align: center;
+      max-width: 800px;
+      width: 100%;
+    }
+
+    .game-board {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      width: 100%;
+      max-width: 800px;
+      background: #2e7d32;
+      padding: 20px;
+      border-radius: 15px;
+      box-shadow: inset 0 0 20px rgba(0,0,0,0.35);
+    }
+
+    .player-zone {
+      background: rgba(255,255,255,0.1);
+      border-radius: 10px;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      transition: opacity 0.2s, box-shadow 0.2s, border 0.2s;
+      border: 3px solid transparent;
+    }
+    .player-zone.active {
+      border-color: #ffeb3b;
+      box-shadow: 0 0 15px rgba(255, 235, 59, 0.7);
+    }
+    .player-zone.eliminated {
+      opacity: 0.4;
+    }
+
+    .card-deck {
+      width: 115px;
+      height: 150px;
+      background: #fff;
+      color: #222;
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.35);
+      margin-top: 10px;
+      user-select: none;
+      padding: 8px;
+    }
+    .card-deck.empty {
+      background: rgba(255,255,255,0.18);
+      color: #eee;
+      border: 2px dashed rgba(255,255,255,0.6);
+      font-size: 1rem;
+    }
+
+    .fruit-grid {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 4px;
+      font-size: 1.75rem;
+      line-height: 1.15;
+    }
+
+    .center-zone {
+      grid-column: span 3;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-top: 10px;
+    }
+
+    .bell {
+      width: 105px;
+      height: 105px;
+      background: radial-gradient(circle at 30% 30%, #ffe066, #d4a017);
+      border-radius: 50%;
+      border: 4px solid #8b6508;
+      box-shadow: 0 6px 0 #5c4306, 0 10px 15px rgba(0,0,0,0.4);
+      cursor: pointer;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-weight: bold;
+      font-size: 1.2rem;
+      color: #222;
+      transition: transform 0.05s, box-shadow 0.05s;
+      user-select: none;
+    }
+    .bell:active {
+      transform: translateY(4px);
+      box-shadow: 0 2px 0 #5c4306, 0 4px 6px rgba(0,0,0,0.4);
+    }
+
+    .controls {
+      margin-top: 20px;
+      display: flex;
+      gap: 15px;
+    }
+    button {
+      padding: 12px 24px;
+      font-size: 1rem;
+      font-weight: bold;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      background: #ff9800;
+      color: white;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.25);
+      transition: background 0.2s;
+    }
+    button:hover:not(:disabled) { background: #e65100; }
+    button:disabled { background: #888; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+
+  <h1>🔔 할리갈리 (Halli Galli)</h1>
+  <div class="status-bar" id="status">게임 시작 버튼을 눌러주세요!</div>
+
+  <div class="game-board">
+    <div class="player-zone" id="zone-1">
+      <h3>🤖 컴퓨터 1</h3>
+      <div>남은 카드: <span id="count-1">0</span>장</div>
+      <div class="card-deck empty" id="card-1">빈 곳</div>
+    </div>
+
+    <div class="player-zone" id="zone-2">
+      <h3>🤖 컴퓨터 2</h3>
+      <div>남은 카드: <span id="count-2">0</span>장</div>
+      <div class="card-deck empty" id="card-2">빈 곳</div>
+    </div>
+
+    <div class="player-zone" id="zone-0">
+      <h3>👤 플레이어 (나)</h3>
+      <div>남은 카드: <span id="count-0">0</span>장</div>
+      <div class="card-deck empty" id="card-0">빈 곳</div>
+    </div>
+
+    <div class="center-zone">
+      <div class="bell" id="bell" onclick="ringBell(0)">🔔 BELL</div>
+      <p style="margin-top: 8px; font-size: 0.9rem; opacity: 0.85;">
+        카드 내기: <b>[Space]</b> · 종 치기: <b>[A]</b> 또는 종 클릭
+      </p>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="start-btn" onclick="startGame()">게임 시작</button>
+    <button id="draw-btn" onclick="playerDrawCard()" disabled>카드 뒤집기 (Space)</button>
+  </div>
+
+  <script>
+    const FRUITS = ['🍌', '🍓', '🍋', '🍇'];
+    let players = [[], [], []];
+    let playedCards = [[], [], []];
+    let turn = 0;
+    let isGameRunning = false;
+    let aiDrawTimeout = null;
+    let aiBellTimeout = null;
+
+    function clearTimers() {
+      clearTimeout(aiDrawTimeout);
+      clearTimeout(aiBellTimeout);
+      aiDrawTimeout = null;
+      aiBellTimeout = null;
+    }
+
+    function createDeck() {
+      const deck = [];
+      const distribution = [5, 3, 3, 2, 1];
+      FRUITS.forEach(fruit => {
+        distribution.forEach((count, idx) => {
+          const fruitCount = idx + 1;
+          for (let i = 0; i < count; i++) {
+            deck.push({ fruit, count: fruitCount });
+          }
+        });
+      });
+      return deck.sort(() => Math.random() - 0.5);
+    }
+
+    function startGame() {
+      clearTimers();
+      const fullDeck = createDeck();
+      players = [
+        fullDeck.slice(0, 18),
+        fullDeck.slice(18, 36),
+        fullDeck.slice(36, 54)
+      ];
+      playedCards = [[], [], []];
+      turn = 0;
+      isGameRunning = true;
+
+      document.getElementById('start-btn').innerText = '재시작';
+      updateUI();
+      setStatus('게임 시작! [Space]로 카드를 내고, 같은 과일 5개가 되면 [A]로 종을 치세요!');
+      scheduleTurnAction();
+    }
+
+    function getFruitTotals() {
+      const counts = {};
+      FRUITS.forEach(f => (counts[f] = 0));
+      playedCards.forEach(stack => {
+        if (stack.length > 0) {
+          const top = stack[stack.length - 1];
+          counts[top.fruit] += top.count;
+        }
+      });
+      return counts;
+    }
+
+    function updateUI() {
+      for (let i = 0; i < 3; i++) {
+        const isAlive = players[i].length > 0;
+        document.getElementById(`count-${i}`).innerText = players[i].length;
+
+        const cardElem = document.getElementById(`card-${i}`);
+        const currentZone = document.getElementById(`zone-${i}`);
+
+        currentZone.classList.toggle('active', turn === i && isGameRunning && isAlive);
+        currentZone.classList.toggle('eliminated', !isAlive);
+
+        const topCard = playedCards[i][playedCards[i].length - 1];
+        if (topCard) {
+          cardElem.classList.remove('empty');
+          cardElem.innerHTML = `<div class="fruit-grid">${topCard.fruit.repeat(topCard.count)}</div>`;
+        } else {
+          cardElem.classList.add('empty');
+          cardElem.innerText = '빈 곳';
+        }
+      }
+
+      document.getElementById('draw-btn').disabled =
+        !isGameRunning || turn !== 0 || players[0].length === 0;
+    }
+
+    function setStatus(msg) {
+      document.getElementById('status').innerText = msg;
+    }
+
+    function getAliveIndices() {
+      return [0, 1, 2].filter(i => players[i].length > 0);
+    }
+
+    function checkGameOver() {
+      if (!isGameRunning) return true;
+
+      const alive = getAliveIndices();
+      if (alive.length <= 1) {
+        clearTimers();
+        isGameRunning = false;
+        updateUI();
+        if (alive.length === 1 && alive[0] === 0) {
+          endGame('🏆 역시 고수! 마지막까지 살아남아 승리하셨습니다!');
+        } else if (alive.length === 1) {
+          endGame(`😢 컴퓨터 ${alive[0]}에게 밀렸네요. 한 판 더 도전하시죠!`);
+        } else {
+          endGame('모든 플레이어의 카드가 소진되어 게임이 종료되었습니다.');
+        }
+        return true;
+      }
+      return false;
+    }
+
+    function drawCard(playerIndex) {
+      if (!isGameRunning || turn !== playerIndex) return;
+      if (players[playerIndex].length === 0) {
+        advanceToNextAliveTurn();
+        return;
+      }
+
+      const card = players[playerIndex].pop();
+      playedCards[playerIndex].push(card);
+
+      updateUI();
+      if (checkGameOver()) return;
+
+      checkAiBellRing();
+      advanceToNextAliveTurn();
+    }
+
+    function playerDrawCard() {
+      if (isGameRunning && turn === 0 && players[0].length > 0) {
+        clearTimeout(aiDrawTimeout);
+        drawCard(0);
+      }
+    }
+
+    function advanceToNextAliveTurn() {
+      if (checkGameOver()) return;
+
+      const alive = getAliveIndices();
+      let next = (turn + 1) % 3;
+      let guard = 0;
+      while (!alive.includes(next) && guard < 4) {
+        next = (next + 1) % 3;
+        guard++;
+      }
+      turn = next;
+      updateUI();
+      scheduleTurnAction();
+    }
+
+    function scheduleTurnAction() {
+      clearTimeout(aiDrawTimeout);
+      if (!isGameRunning) return;
+
+      updateUI();
+      if (turn !== 0 && players[turn].length > 0) {
+        aiDrawTimeout = setTimeout(() => {
+          drawCard(turn);
+        }, 1100);
+      }
+    }
+
+    function isFiveFruitOnTable() {
+      return Object.values(getFruitTotals()).includes(5);
+    }
+
+    function ringBell(playerIndex) {
+      if (!isGameRunning) return;
+      if (players[playerIndex].length === 0) return;
+
+      clearTimeout(aiBellTimeout);
+      aiBellTimeout = null;
+
+      const isSuccess = isFiveFruitOnTable();
+      const playerName = playerIndex === 0 ? '플레이어(나)' : `컴퓨터 ${playerIndex}`;
+
+      if (isSuccess) {
+        let totalCollected = 0;
+        playedCards.forEach(stack => {
+          totalCollected += stack.length;
+          players[playerIndex].unshift(...stack);
+          stack.length = 0;
+        });
+
+        setStatus(`🔔 성공! ${playerName}가 종을 쳐서 ${totalCollected}장 획득!`);
+        turn = playerIndex;
+      } else {
+        let givenCount = 0;
+        for (let idx = 0; idx < 3; idx++) {
+          if (idx !== playerIndex && players[idx].length > 0 && players[playerIndex].length > 0) {
+            players[idx].unshift(players[playerIndex].pop());
+            givenCount++;
+          }
+        }
+        setStatus(`❌ 헛종! ${playerName} 벌칙으로 상대에게 카드 ${givenCount}장 지급.`);
+        if (players[turn].length === 0) {
+          advanceToNextAliveTurn();
+          return;
+        }
+      }
+
+      updateUI();
+      if (!checkGameOver()) {
+        scheduleTurnAction();
+      }
+    }
+
+    function checkAiBellRing() {
+      clearTimeout(aiBellTimeout);
+      aiBellTimeout = null;
+
+      if (!isGameRunning || !isFiveFruitOnTable()) return;
+
+      const aliveAi = [1, 2].filter(i => players[i].length > 0);
+      if (aliveAi.length === 0) return;
+
+      const delay = Math.random() * 800 + 1200;
+      const aiIndex = aliveAi[Math.floor(Math.random() * aliveAi.length)];
+
+      aiBellTimeout = setTimeout(() => {
+        if (isGameRunning && isFiveFruitOnTable() && players[aiIndex].length > 0) {
+          ringBell(aiIndex);
+        }
+      }, delay);
+    }
+
+    function endGame(msg) {
+      isGameRunning = false;
+      setStatus(msg);
+      document.getElementById('draw-btn').disabled = true;
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        playerDrawCard();
+      } else if (e.code === 'KeyA') {
+        ringBell(0);
+      }
+    });
+  </script>
+</body>
+</html>

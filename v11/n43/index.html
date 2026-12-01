@@ -1,0 +1,1947 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>3D 1인칭 시험장 단속반 · 풀확장 & 업그레이드 (1~8단계)</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+        }
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+            background: #0c1118;
+            color: #f4f7fb;
+        }
+        #game-canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            cursor: none;
+        }
+        #crosshair {
+            position: fixed;
+            left: 50%;
+            top: 50%;
+            width: 28px;
+            height: 28px;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 15;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #crosshair::before,
+        #crosshair::after {
+            content: "";
+            position: absolute;
+            background: rgba(255, 255, 255, 0.92);
+            box-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+        }
+        #crosshair::before { width: 18px; height: 2px; }
+        #crosshair::after { width: 2px; height: 18px; }
+        #crosshair.locked::before,
+        #crosshair.locked::after { background: #ff5252; }
+        #crosshair-ring {
+            width: 26px;
+            height: 26px;
+            border: 1.5px solid rgba(77, 208, 225, 0.85);
+            border-radius: 50%;
+            transition: transform 0.12s ease, border-color 0.12s ease;
+        }
+        #crosshair.locked #crosshair-ring {
+            transform: scale(1.25);
+            border-color: #ff5252;
+        }
+
+        #hud {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 14px 20px;
+            z-index: 10;
+        }
+        .top-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 12px;
+        }
+        .panel {
+            background: rgba(11, 17, 27, 0.84);
+            backdrop-filter: blur(6px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 12px;
+            padding: 10px 15px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+        }
+        .stage-title {
+            font-size: 18px;
+            font-weight: 800;
+            color: #4dd0e1;
+            margin-bottom: 4px;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, auto);
+            gap: 2px 16px;
+            font-size: 13px;
+            line-height: 1.45;
+        }
+        .stats-grid strong { color: #ffd54f; }
+
+        .inspector-box {
+            min-width: 310px;
+            max-width: 380px;
+            text-align: right;
+        }
+        .inspector-sub { font-size: 11.5px; color: #90a4ae; }
+        .inspector-seat { font-size: 15.5px; font-weight: 800; color: #ffffff; margin: 2px 0; }
+        .inspector-clue { font-size: 12px; color: #a5d6a7; min-height: 32px; }
+        .upg-badge-btn {
+            margin-top: 6px;
+            pointer-events: auto;
+            background: linear-gradient(135deg, #00838f, #005662);
+            color: #fff;
+            border: 1px solid #4dd0e1;
+            border-radius: 7px;
+            padding: 5px 10px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .center-banner {
+            align-self: center;
+            text-align: center;
+            margin-top: -50px;
+        }
+        #banner-main {
+            font-size: 34px;
+            font-weight: 900;
+            color: #ffeb3b;
+            text-shadow: 0 3px 12px rgba(0, 0, 0, 0.92), 0 0 22px rgba(255, 145, 0, 0.7);
+            opacity: 0;
+            transform: translateY(8px) scale(0.92);
+            transition: all 0.15s ease-out;
+        }
+        #banner-main.show { opacity: 1; transform: translateY(0) scale(1); }
+        #banner-sub {
+            font-size: 15px;
+            font-weight: 700;
+            color: #ffffff;
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.92);
+            opacity: 0;
+            margin-top: 3px;
+            transition: opacity 0.18s ease-out;
+        }
+        #banner-sub.show { opacity: 1; }
+
+        .bottom-area {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .weapon-bar {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            gap: 6px;
+            background: rgba(9, 14, 22, 0.88);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 12px;
+            padding: 7px;
+            pointer-events: auto;
+        }
+        .weapon-slot {
+            background: rgba(26, 37, 54, 0.88);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 8px;
+            padding: 6px 5px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.12s ease;
+        }
+        .weapon-slot:hover { border-color: #80deea; background: rgba(36, 51, 74, 0.96); }
+        .weapon-slot.active {
+            background: linear-gradient(180deg, rgba(0, 131, 143, 0.9), rgba(0, 77, 91, 0.95));
+            border-color: #4dd0e1;
+            box-shadow: 0 0 12px rgba(77, 208, 225, 0.45);
+            transform: translateY(-2px);
+        }
+        .slot-key {
+            display: inline-block;
+            font-size: 10.5px;
+            font-weight: 800;
+            background: rgba(0, 0, 0, 0.5);
+            color: #ffd54f;
+            padding: 1px 6px;
+            border-radius: 4px;
+            margin-bottom: 2px;
+        }
+        .slot-name { font-size: 11.5px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .slot-type { font-size: 10px; color: #b0bec5; margin-top: 1px; }
+
+        .bottom-info {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            gap: 10px;
+        }
+        .legend-box, .controls-box {
+            background: rgba(11, 17, 27, 0.84);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 10px;
+            padding: 8px 12px;
+            font-size: 11.5px;
+            line-height: 1.48;
+            color: #cfd8dc;
+        }
+        .controls-box { text-align: right; }
+        .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+        kbd {
+            background: #263238;
+            border: 1px solid #546e7a;
+            border-radius: 4px;
+            padding: 1px 5px;
+            font-size: 11px;
+            color: #fff;
+        }
+
+        /* 업그레이드 모달 */
+        #upgrade-modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(6, 10, 16, 0.82);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 28;
+            pointer-events: auto;
+        }
+        .upg-card {
+            width: min(560px, 92vw);
+            background: #141d2b;
+            border: 1px solid rgba(77, 208, 225, 0.5);
+            border-radius: 15px;
+            padding: 22px 24px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+        }
+        .upg-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 14px;
+        }
+        .upg-header h2 { margin: 0; font-size: 21px; color: #4dd0e1; }
+        .upg-pts { font-size: 15px; font-weight: 800; color: #ffd54f; }
+        .upg-list { display: flex; flex-direction: column; gap: 9px; margin-bottom: 16px; }
+        .upg-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #1c283b;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            padding: 10px 14px;
+            gap: 10px;
+        }
+        .upg-info strong { font-size: 14px; color: #fff; display: block; }
+        .upg-info span { font-size: 12px; color: #b0bec5; }
+        .upg-buy-btn {
+            background: #ff6d00;
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            padding: 8px 12px;
+            font-weight: 800;
+            font-size: 12.5px;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .upg-buy-btn:disabled { background: #37474f; color: #90a4ae; cursor: not-allowed; }
+        .close-upg-btn {
+            width: 100%;
+            padding: 11px;
+            border: none;
+            border-radius: 9px;
+            background: #00838f;
+            color: #fff;
+            font-size: 15px;
+            font-weight: 800;
+            cursor: pointer;
+        }
+
+        /* 시작/결과 오버레이 */
+        #overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(7, 11, 18, 0.86);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 30;
+            pointer-events: auto;
+        }
+        .modal-card {
+            width: min(600px, 92vw);
+            background: #151e2c;
+            border: 1px solid rgba(77, 208, 225, 0.45);
+            border-radius: 16px;
+            padding: 26px 28px;
+            box-shadow: 0 22px 54px rgba(0, 0, 0, 0.7);
+            text-align: center;
+        }
+        .modal-card h1 { margin: 0 0 10px; font-size: 25px; color: #4dd0e1; }
+        .modal-card p { margin: 8px 0 18px; font-size: 14px; line-height: 1.65; color: #d6dee8; }
+        .stage-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            margin-bottom: 18px;
+        }
+        .stage-btn {
+            padding: 9px 6px;
+            border-radius: 8px;
+            border: 1px solid #37474f;
+            background: #1f2b3d;
+            color: #eceff1;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .stage-btn.active { background: #00838f; border-color: #4dd0e1; color: #fff; }
+        .start-btn {
+            width: 100%;
+            padding: 13px 18px;
+            font-size: 17px;
+            font-weight: 800;
+            border: none;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #ff6d00, #ff3d00);
+            color: #fff;
+            cursor: pointer;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+<div id="crosshair"><div id="crosshair-ring"></div></div>
+
+<div id="hud">
+    <div class="top-row">
+        <div class="panel">
+            <div class="stage-title" id="stage-title">단계 1 / 8 · 초급 감시</div>
+            <div class="stats-grid">
+                <div>남은 시간: <strong id="time-val">50.0s</strong></div>
+                <div>적발 인원: <strong id="caught-val">0 / 6</strong></div>
+                <div>점수: <strong id="score-val">0</strong></div>
+                <div>콤보: <strong id="combo-val">0</strong> (문밖 퇴장: <strong id="door-val">0</strong>)</div>
+            </div>
+        </div>
+
+        <div class="panel inspector-box">
+            <div class="inspector-sub" id="weapon-status">선택 장비: [1] 목재 방망이 (휘두르기)</div>
+            <div class="inspector-seat" id="aim-seat">좌석 #--</div>
+            <div class="inspector-clue" id="aim-clue">마우스로 1인칭 시점을 돌려 50명의 단서를 확인하고 공격하세요.</div>
+            <button class="upg-badge-btn" id="open-upg-btn">점수 업그레이드 (U 키)</button>
+        </div>
+    </div>
+
+    <div class="center-banner">
+        <div id="banner-main">적발!!</div>
+        <div id="banner-sub">+100점</div>
+    </div>
+
+    <div class="bottom-area">
+        <div class="weapon-bar" id="weapon-bar"></div>
+        <div class="bottom-info">
+            <div class="legend-box">
+                <div>
+                    <span class="dot" style="background:#00e5ff;"></span><strong>AI 안경</strong> &nbsp;·&nbsp;
+                    <span class="dot" style="background:#ff5252;"></span><strong>단추 위장</strong> &nbsp;·&nbsp;
+                    <span class="dot" style="background:#ffd740;"></span><strong>핀카메라</strong> &nbsp;·&nbsp;
+                    <span class="dot" style="background:#90caf9;"></span><strong>잠든 사람</strong>
+                </div>
+                <div>
+                    <span class="dot" style="background:#ea80fc;"></span><strong>골전도 이어폰</strong> &nbsp;·&nbsp;
+                    <span class="dot" style="background:#69f0ae;"></span><strong>손목 화면</strong> &nbsp;·&nbsp;
+                    <span class="dot" style="background:#ff9e80;"></span><strong>지우개 컨닝</strong>
+                </div>
+            </div>
+            <div class="controls-box">
+                <div><kbd>1</kbd>~<kbd>8</kbd> 무기 전환 &nbsp;·&nbsp; <kbd>U</kbd> 업그레이드 &nbsp;·&nbsp; <kbd>좌클릭</kbd> / <kbd>Space</kbd> 공격</div>
+                <div><kbd>마우스 이동</kbd> 1인칭 회전(커서 숨김) &nbsp;·&nbsp; <kbd>WASD</kbd> / <kbd>방향키</kbd> 이동</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="upgrade-modal">
+    <div class="upg-card">
+        <div class="upg-header">
+            <h2>단속 장비 & 시야 업그레이드</h2>
+            <div class="upg-pts">보유 점수: <span id="upg-score-val">0</span>점</div>
+        </div>
+        <div class="upg-list" id="upg-list"></div>
+        <button class="close-upg-btn" id="close-upg-btn">단속 계속하기 (U 키)</button>
+    </div>
+</div>
+
+<div id="overlay">
+    <div class="modal-card">
+        <h1 id="modal-title">3D 1인칭 시험장 단속반 (풀확장)</h1>
+        <p id="modal-desc">
+            50석 시험장에서 <strong>잠든 사람</strong>과 <strong>AI 안경, 단추 위장, 핀카메라, 골전도 이어폰, 손목 화면, 지우개 컨닝</strong>을 찾아 날려버리세요.<br>
+            출입문을 밀치고 복도 밖으로 날아가면 추가 점수가 지급되며, 모은 점수로 <strong>업그레이드(U)</strong>를 진행할 수 있습니다.
+        </p>
+        <div class="stage-grid" id="stage-grid"></div>
+        <button class="start-btn" id="start-btn">1인칭 단속 시작하기</button>
+    </div>
+</div>
+
+<script>
+(function () {
+    // =========================================================================
+    // 1. 8단계 난이도 (단계별 조명 변화 포함) & 8종 무기 & 7종 대상 유형
+    // =========================================================================
+    const STAGES = [
+        { stage: 1, name: "초급 감시 · 오전 햇살", duration: 50, quota: 6,  minSus: 6,  maxSus: 8,  revealBase: 0.90, stealth: 0.28, mult: 1.0,  sky: 0xdce7f2, lightColor: 0xfff8eb, lightInt: 0.95 },
+        { stage: 2, name: "초중급 순찰 · 맑은 교실", duration: 48, quota: 8,  minSus: 7,  maxSus: 10, revealBase: 0.78, stealth: 0.40, mult: 1.15, sky: 0xcfe2f5, lightColor: 0xfff5e0, lightInt: 0.92 },
+        { stage: 3, name: "중급 추적 · 오후 채광", duration: 45, quota: 10, minSus: 8,  maxSus: 12, revealBase: 0.66, stealth: 0.52, mult: 1.30, sky: 0xe6d7be, lightColor: 0xffdfad, lightInt: 0.88 },
+        { stage: 4, name: "위장 심화 · 석양 역광", duration: 43, quota: 12, minSus: 9,  maxSus: 14, revealBase: 0.55, stealth: 0.63, mult: 1.45, sky: 0xd9b89c, lightColor: 0xffc48c, lightInt: 0.82 },
+        { stage: 5, name: "고급 단속 · 황혼 형광등", duration: 40, quota: 15, minSus: 11, maxSus: 16, revealBase: 0.45, stealth: 0.74, mult: 1.65, sky: 0x9aaec7, lightColor: 0xdbe8ff, lightInt: 0.76 },
+        { stage: 6, name: "초고난도 · 야간 보충", duration: 38, quota: 17, minSus: 13, maxSus: 18, revealBase: 0.36, stealth: 0.83, mult: 1.85, sky: 0x5c708a, lightColor: 0xb8d4ff, lightInt: 0.70 },
+        { stage: 7, name: "마스터 · 심야 감독", duration: 36, quota: 20, minSus: 15, maxSus: 20, revealBase: 0.28, stealth: 0.92, mult: 2.10, sky: 0x3b4d63, lightColor: 0x9ec5ff, lightInt: 0.65 },
+        { stage: 8, name: "전설 · 최종 단속전", duration: 34, quota: 23, minSus: 17, maxSus: 23, revealBase: 0.22, stealth: 1.00, mult: 2.50, sky: 0x263445, lightColor: 0x8ab8ff, lightInt: 0.62 }
+    ];
+
+    const WEAPONS = [
+        { key: "1", name: "목재 방망이",  mode: "swing", kind: "wood",      typeLabel: "휘두르기",      cooldown: 0.28, power: 25, up: 12, radius: 2.9, color: 0xd99b43 },
+        { key: "2", name: "전류 배트",    mode: "swing", kind: "shockbat",  typeLabel: "전류 스윙",     cooldown: 0.34, power: 36, up: 16, radius: 3.8, color: 0x00e5ff },
+        { key: "3", name: "제압 다트총",  mode: "gun",   kind: "dart",      typeLabel: "정밀 다트",     cooldown: 0.19, power: 26, up: 12, radius: 1.45,color: 0xffeb3b },
+        { key: "4", name: "펄스 소총",    mode: "gun",   kind: "rifle",     typeLabel: "고속 빔",       cooldown: 0.12, power: 28, up: 13, radius: 1.6, color: 0x69f0ae },
+        { key: "5", name: "부메랑 배트",  mode: "throw", kind: "boomerang", typeLabel: "회수형 투척",   cooldown: 0.40, power: 31, up: 14, radius: 2.5, color: 0xff9100 },
+        { key: "6", name: "폭탄 방망이",  mode: "throw", kind: "bomb",      typeLabel: "광역 폭발투척", cooldown: 0.50, power: 39, up: 17, radius: 6.0, color: 0xff1744 },
+        { key: "7", name: "산탄 단속총",  mode: "gun",   kind: "shotgun",   typeLabel: "다중 탄환",     cooldown: 0.38, power: 28, up: 13, radius: 2.7, color: 0xffab40 },
+        { key: "8", name: "메가 해머",    mode: "swing", kind: "hammer",    typeLabel: "충격파 내려치기",cooldown: 0.44, power: 42, up: 18, radius: 5.8, color: 0xe040fb }
+    ];
+
+    const ARCHETYPES = {
+        NORMAL:   { id: "NORMAL",   label: "정상 응시자",     isTarget: false, pts: 0 },
+        SLEEPING: { id: "SLEEPING", label: "잠든 사람",       isTarget: true,  pts: 100 },
+        AI_GLASS: { id: "AI_GLASS", label: "AI 안경",         isTarget: true,  pts: 140 },
+        BUTTON:   { id: "BUTTON",   label: "단추 위장",       isTarget: true,  pts: 160 },
+        PINCAM:   { id: "PINCAM",   label: "핀카메라",        isTarget: true,  pts: 180 },
+        EARBONE:  { id: "EARBONE",  label: "골전도 이어폰",   isTarget: true,  pts: 170 },
+        WRISTHUD: { id: "WRISTHUD", label: "손목 초소형 화면", isTarget: true,  pts: 190 },
+        ERASER:   { id: "ERASER",   label: "지우개 컨닝",     isTarget: true,  pts: 150 }
+    };
+
+    const TARGET_POOL = [
+        ARCHETYPES.SLEEPING,
+        ARCHETYPES.AI_GLASS,
+        ARCHETYPES.BUTTON,
+        ARCHETYPES.PINCAM,
+        ARCHETYPES.EARBONE,
+        ARCHETYPES.WRISTHUD,
+        ARCHETYPES.ERASER
+    ];
+
+    // =========================================================================
+    // 2. Three.js 씬, 1인칭 카메라 리그 및 렌더러
+    // =========================================================================
+    const canvas = document.getElementById("game-canvas");
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xdce7f2);
+    scene.fog = new THREE.FogExp2(0xdce7f2, 0.0072);
+
+    const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.08, 260);
+    const camRig = new THREE.Group();
+    camRig.position.set(0, 1.85, 16.5);
+    camRig.add(camera);
+    scene.add(camRig);
+
+    const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: "high-performance" });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xb6956f, 0.84);
+    hemiLight.position.set(0, 26, 0);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff8eb, 0.95);
+    dirLight.position.set(18, 28, 18);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.camera.near = 2;
+    dirLight.shadow.camera.far = 110;
+    const scB = 34;
+    dirLight.shadow.camera.left = -scB;
+    dirLight.shadow.camera.right = scB;
+    dirLight.shadow.camera.top = scB;
+    dirLight.shadow.camera.bottom = -scB;
+    scene.add(dirLight);
+
+    // =========================================================================
+    // 3. 확장된 시험장 공간(50석 + 교탁 + 사물함/복도 + 스윙 출입문) 구축
+    // =========================================================================
+    const exitDoors = [];
+    const EXIT_Z_BOUNDARY = -37.0;
+
+    function createDoor(xPos, zPos, width, height) {
+        const pivot = new THREE.Group();
+        pivot.position.set(xPos - width * 0.5, 0, zPos);
+
+        const panel = new THREE.Mesh(
+            new THREE.BoxGeometry(width, height, 0.14),
+            new THREE.MeshStandardMaterial({ color: 0x6d4c41, roughness: 0.55 })
+        );
+        panel.position.set(width * 0.5, height * 0.5, 0);
+        panel.castShadow = true;
+        panel.receiveShadow = true;
+        pivot.add(panel);
+
+        const handle = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.025, 0.025, 0.24, 10),
+            new THREE.MeshStandardMaterial({ color: 0xe0e0e0, metalness: 0.85, roughness: 0.2 })
+        );
+        handle.rotation.x = Math.PI / 2;
+        handle.position.set(width - 0.22, height * 0.46, 0.11);
+        pivot.add(handle);
+
+        scene.add(pivot);
+        exitDoors.push({
+            pivot: pivot,
+            centerX: xPos,
+            z: zPos,
+            halfWidth: width * 0.5,
+            openAngle: 0,
+            angularVel: 0
+        });
+    }
+
+    function buildExpandedHall() {
+        const hall = new THREE.Group();
+
+        const floor = new THREE.Mesh(
+            new THREE.PlaneGeometry(62, 88),
+            new THREE.MeshStandardMaterial({ color: 0xc59a6c, roughness: 0.72 })
+        );
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.set(0, 0, -14);
+        floor.receiveShadow = true;
+        hall.add(floor);
+
+        const corridorFloor = new THREE.Mesh(
+            new THREE.PlaneGeometry(60, 22),
+            new THREE.MeshStandardMaterial({ color: 0x90a4ae, roughness: 0.65 })
+        );
+        corridorFloor.rotation.x = -Math.PI / 2;
+        corridorFloor.position.set(0, 0.008, -48);
+        corridorFloor.receiveShadow = true;
+        hall.add(corridorFloor);
+
+        const aisleMat = new THREE.MeshStandardMaterial({ color: 0xae8152, roughness: 0.8 });
+        for (let r = 1; r < 5; r++) {
+            const stripe = new THREE.Mesh(new THREE.PlaneGeometry(56, 0.45), aisleMat);
+            stripe.rotation.x = -Math.PI / 2;
+            stripe.position.set(0, 0.006, 9.0 - r * 7.2);
+            stripe.receiveShadow = true;
+            hall.add(stripe);
+        }
+
+        // 전면 교탁(감독관 데스크)
+        const podium = new THREE.Mesh(
+            new THREE.BoxGeometry(3.4, 1.15, 1.3),
+            new THREE.MeshStandardMaterial({ color: 0x5d4037, roughness: 0.6 })
+        );
+        podium.position.set(0, 0.575, -33.2);
+        podium.castShadow = true;
+        podium.receiveShadow = true;
+        hall.add(podium);
+
+        // 전면 벽 및 좌우 출입구
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0xeef2f6, roughness: 0.85 });
+        const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(22, 16, 0.8), wallMat);
+        frontLeft.position.set(-16.5, 8, EXIT_Z_BOUNDARY);
+        const frontMid = new THREE.Mesh(new THREE.BoxGeometry(7.6, 16, 0.8), wallMat);
+        frontMid.position.set(0, 8, EXIT_Z_BOUNDARY);
+        const frontRight = new THREE.Mesh(new THREE.BoxGeometry(22, 16, 0.8), wallMat);
+        frontRight.position.set(16.5, 8, EXIT_Z_BOUNDARY);
+        const headerL = new THREE.Mesh(new THREE.BoxGeometry(3.8, 10.2, 0.8), wallMat);
+        headerL.position.set(-5.7, 10.9, EXIT_Z_BOUNDARY);
+        const headerR = new THREE.Mesh(new THREE.BoxGeometry(3.8, 10.2, 0.8), wallMat);
+        headerR.position.set(5.7, 10.9, EXIT_Z_BOUNDARY);
+        hall.add(frontLeft, frontMid, frontRight, headerL, headerR);
+
+        createDoor(-5.7, EXIT_Z_BOUNDARY, 3.6, 5.8);
+        createDoor(5.7, EXIT_Z_BOUNDARY, 3.6, 5.8);
+
+        // 외벽 및 복도 사물함 라인
+        const corridorBack = new THREE.Mesh(new THREE.BoxGeometry(62, 16, 0.8), wallMat);
+        corridorBack.position.set(0, 8, -58);
+        const backWall = new THREE.Mesh(new THREE.BoxGeometry(62, 16, 0.8), wallMat);
+        backWall.position.set(0, 8, 23);
+        const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.8, 16, 82), wallMat);
+        leftWall.position.set(-28.5, 8, -17);
+        const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.8, 16, 82), wallMat);
+        rightWall.position.set(28.5, 8, -17);
+        hall.add(corridorBack, backWall, leftWall, rightWall);
+
+        const lockerMat = new THREE.MeshStandardMaterial({ color: 0x607d8b, metalness: 0.4, roughness: 0.5 });
+        for (let lx = -22; lx <= 22; lx += 5.5) {
+            const locker = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.4, 0.9), lockerMat);
+            locker.position.set(lx, 1.7, -57.1);
+            hall.add(locker);
+        }
+
+        const board = new THREE.Mesh(
+            new THREE.BoxGeometry(7.0, 3.4, 0.2),
+            new THREE.MeshStandardMaterial({ color: 0x1e4c30, roughness: 0.45 })
+        );
+        board.position.set(0, 4.2, EXIT_Z_BOUNDARY + 0.45);
+        hall.add(board);
+
+        const winMat = new THREE.MeshStandardMaterial({ color: 0xbce2f7, emissive: 0x1b3648, emissiveIntensity: 0.25 });
+        for (let z = -28; z <= 12; z += 10) {
+            const win = new THREE.Mesh(new THREE.BoxGeometry(0.2, 4.2, 5.5), winMat);
+            win.position.set(-28.0, 6.2, z);
+            hall.add(win);
+        }
+
+        scene.add(hall);
+    }
+    buildExpandedHall();
+
+    // =========================================================================
+    // 4. 1인칭 무기 뷰모델 (방망이 / 권총·소총 / 해머)
+    // =========================================================================
+    const weaponAnchor = new THREE.Group();
+    weaponAnchor.position.set(0.54, -0.44, -0.98);
+    camera.add(weaponAnchor);
+
+    const viewBatGroup = new THREE.Group();
+    const batGrip = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.024, 0.028, 0.26, 12),
+        new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.85 })
+    );
+    batGrip.position.y = 0.13;
+    const batBarrel = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.056, 0.028, 0.62, 14),
+        new THREE.MeshStandardMaterial({ color: 0xd99b43, metalness: 0.25, roughness: 0.4 })
+    );
+    batBarrel.position.y = 0.56;
+    const batTipRing = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.058, 0.058, 0.05, 14),
+        new THREE.MeshStandardMaterial({ color: 0xff5722, emissive: 0x551100, roughness: 0.3 })
+    );
+    batTipRing.position.y = 0.84;
+    viewBatGroup.add(batGrip, batBarrel, batTipRing);
+    weaponAnchor.add(viewBatGroup);
+
+    const viewGunGroup = new THREE.Group();
+    const gunBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.11, 0.42),
+        new THREE.MeshStandardMaterial({ color: 0x263238, metalness: 0.75, roughness: 0.3 })
+    );
+    const gunBarrel = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.022, 0.022, 0.32, 12),
+        new THREE.MeshStandardMaterial({ color: 0x546e7a, metalness: 0.85, roughness: 0.2 })
+    );
+    gunBarrel.rotation.x = Math.PI / 2;
+    gunBarrel.position.set(0, 0.02, -0.28);
+    const gunGlow = new THREE.Mesh(
+        new THREE.BoxGeometry(0.086, 0.025, 0.22),
+        new THREE.MeshBasicMaterial({ color: 0x00e5ff })
+    );
+    gunGlow.position.set(0, 0.055, -0.05);
+    viewGunGroup.add(gunBody, gunBarrel, gunGlow);
+    viewGunGroup.visible = false;
+    weaponAnchor.add(viewGunGroup);
+
+    const viewHammerGroup = new THREE.Group();
+    const hammerShaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.024, 0.024, 0.76, 12),
+        new THREE.MeshStandardMaterial({ color: 0x37474f, metalness: 0.5, roughness: 0.4 })
+    );
+    hammerShaft.position.y = 0.38;
+    const hammerHead = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.18, 0.18),
+        new THREE.MeshStandardMaterial({ color: 0xab47bc, emissive: 0x38006b, metalness: 0.65, roughness: 0.25 })
+    );
+    hammerHead.position.y = 0.74;
+    viewHammerGroup.add(hammerShaft, hammerHead);
+    viewHammerGroup.visible = false;
+    weaponAnchor.add(viewHammerGroup);
+
+    const batIdleRot = new THREE.Euler(-0.35, 0.25, -0.58);
+    viewBatGroup.rotation.copy(batIdleRot);
+
+    let currentWeaponIdx = 0;
+    let thrownBatActive = false;
+
+    function selectWeapon(idx) {
+        currentWeaponIdx = Math.max(0, Math.min(WEAPONS.length - 1, idx));
+        const w = WEAPONS[currentWeaponIdx];
+
+        viewBatGroup.visible = (w.mode === "swing" && w.kind !== "hammer") || (w.mode === "throw" && !thrownBatActive);
+        viewGunGroup.visible = (w.mode === "gun");
+        viewHammerGroup.visible = (w.mode === "swing" && w.kind === "hammer");
+
+        if (w.kind === "shockbat") {
+            batBarrel.material.color.setHex(0x80deea);
+            batTipRing.material.color.setHex(0x00e5ff);
+        } else if (w.kind === "bomb") {
+            batBarrel.material.color.setHex(0x37474f);
+            batTipRing.material.color.setHex(0xff1744);
+        } else if (w.kind === "boomerang") {
+            batBarrel.material.color.setHex(0xffab40);
+            batTipRing.material.color.setHex(0xff9100);
+        } else {
+            batBarrel.material.color.setHex(0xd99b43);
+            batTipRing.material.color.setHex(0xff5722);
+        }
+
+        if (w.kind === "rifle") {
+            gunGlow.material.color.setHex(0x69f0ae);
+            gunBarrel.scale.set(1.15, 1.15, 1.45);
+        } else if (w.kind === "shotgun") {
+            gunGlow.material.color.setHex(0xffab40);
+            gunBarrel.scale.set(1.45, 1.45, 1.05);
+        } else {
+            gunGlow.material.color.setHex(0xffeb3b);
+            gunBarrel.scale.set(1, 1, 1);
+        }
+
+        document.getElementById("weapon-status").textContent =
+            "선택 장비: [" + w.key + "] " + w.name + " (" + w.typeLabel + ")";
+
+        document.querySelectorAll(".weapon-slot").forEach(function (el, i) {
+            el.classList.toggle("active", i === currentWeaponIdx);
+        });
+    }
+
+    const weaponBarEl = document.getElementById("weapon-bar");
+    WEAPONS.forEach(function (w, idx) {
+        const slot = document.createElement("div");
+        slot.className = "weapon-slot" + (idx === 0 ? " active" : "");
+        slot.innerHTML =
+            '<div class="slot-key">' + w.key + '</div>' +
+            '<div class="slot-name">' + w.name + '</div>' +
+            '<div class="slot-type">' + w.typeLabel + '</div>';
+        slot.onclick = function () { selectWeapon(idx); };
+        weaponBarEl.appendChild(slot);
+    });
+
+    // =========================================================================
+    // 5. 50명 응시자 + 7가지 단서 메쉬(잠든사람/AI안경/단추/핀카메라/이어폰/손목화면/지우개)
+    // =========================================================================
+    const COLS = 10;
+    const ROWS = 5;
+    const seats = [];
+    const hitTargets = [];
+
+    const deskTopGeo = new THREE.BoxGeometry(1.78, 0.08, 1.06);
+    const deskTopMat = new THREE.MeshStandardMaterial({ color: 0xdeb07b, roughness: 0.65 });
+    const legGeo = new THREE.BoxGeometry(0.07, 0.92, 0.07);
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.6 });
+    const paperGeo = new THREE.PlaneGeometry(0.58, 0.72);
+    const paperMat = new THREE.MeshBasicMaterial({ color: 0xfafafa });
+
+    const shirtPalette = [0x2b3a4a, 0x37474f, 0x2c3e50, 0x3e4c59, 0x455a64, 0x283593, 0x374151];
+    const hairPalette = [0x171717, 0x26211d, 0x1e242b, 0x2d241e];
+    const skinPalette = [0xf5cfa8, 0xedd0b4, 0xe3b892, 0xf2d5b8];
+
+    function buildSeat(idx, col, row) {
+        const x = (col - (COLS - 1) / 2) * 3.65;
+        const z = 9.0 - row * 7.2;
+
+        const root = new THREE.Group();
+        root.position.set(x, 0, z);
+
+        const desk = new THREE.Group();
+        desk.position.set(0, 0, 0.55);
+        const top = new THREE.Mesh(deskTopGeo, deskTopMat);
+        top.position.y = 0.94;
+        top.castShadow = true;
+        top.receiveShadow = true;
+        desk.add(top);
+
+        const paper = new THREE.Mesh(paperGeo, paperMat);
+        paper.rotation.x = -Math.PI / 2;
+        paper.position.set(-0.14, 0.985, 0.04);
+        desk.add(paper);
+
+        // [단서: 지우개 컨닝] 책상 위 지우개
+        const eraserMat = new THREE.MeshStandardMaterial({
+            color: 0xffab91,
+            emissive: 0xff7043,
+            emissiveIntensity: 0.0,
+            roughness: 0.5
+        });
+        const eraserClue = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.045, 0.09), eraserMat);
+        eraserClue.position.set(0.32, 1.005, 0.14);
+        desk.add(eraserClue);
+
+        [[-0.78, -0.42], [0.78, -0.42], [-0.78, 0.42], [0.78, 0.42]].forEach(function (off) {
+            const leg = new THREE.Mesh(legGeo, legMat);
+            leg.position.set(off[0], 0.46, off[1]);
+            leg.castShadow = true;
+            desk.add(leg);
+        });
+        root.add(desk);
+
+        const chair = new THREE.Mesh(
+            new THREE.BoxGeometry(0.95, 0.07, 0.9),
+            new THREE.MeshStandardMaterial({ color: 0x4e5d6c })
+        );
+        chair.position.set(0, 0.65, -0.45);
+        root.add(chair);
+
+        const person = new THREE.Group();
+        person.position.set(0, 0.68, -0.42);
+        root.add(person);
+
+        const torsoPivot = new THREE.Group();
+        torsoPivot.position.set(0, 0.05, 0);
+        person.add(torsoPivot);
+
+        const torso = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.28, 0.34, 0.82, 14),
+            new THREE.MeshStandardMaterial({ color: shirtPalette[idx % shirtPalette.length], roughness: 0.72 })
+        );
+        torso.position.y = 0.41;
+        torso.castShadow = true;
+        torsoPivot.add(torso);
+
+        // [단서: 단추 위장]
+        const buttonClueMat = new THREE.MeshStandardMaterial({
+            color: 0x263238,
+            emissive: 0xff1744,
+            emissiveIntensity: 0.0,
+            roughness: 0.3
+        });
+        const buttonClue = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 10), buttonClueMat);
+        buttonClue.position.set(0, 0.46, 0.31);
+        torsoPivot.add(buttonClue);
+
+        // [단서: 핀카메라]
+        const pincamMat = new THREE.MeshStandardMaterial({
+            color: 0x111111,
+            emissive: 0xffd54f,
+            emissiveIntensity: 0.0,
+            metalness: 0.85,
+            roughness: 0.15
+        });
+        const pincamClue = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.045, 10), pincamMat);
+        pincamClue.rotation.x = Math.PI / 2;
+        pincamClue.position.set(0.24, 0.66, 0.25);
+        torsoPivot.add(pincamClue);
+
+        // [단서: 손목 초소형 화면]
+        const wristPivot = new THREE.Group();
+        wristPivot.position.set(0.34, 0.56, 0.22);
+        torsoPivot.add(wristPivot);
+
+        const wristHudMat = new THREE.MeshBasicMaterial({
+            color: 0x69f0ae,
+            transparent: true,
+            opacity: 0.05
+        });
+        const wristHud = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.02, 0.09), wristHudMat);
+        wristHud.position.set(0, 0, 0.12);
+        wristPivot.add(wristHud);
+
+        const headPivot = new THREE.Group();
+        headPivot.position.set(0, 0.88, 0.02);
+        torsoPivot.add(headPivot);
+
+        const head = new THREE.Mesh(
+            new THREE.SphereGeometry(0.25, 18, 18),
+            new THREE.MeshStandardMaterial({ color: skinPalette[idx % skinPalette.length], roughness: 0.65 })
+        );
+        head.position.y = 0.22;
+        head.castShadow = true;
+        headPivot.add(head);
+
+        const hair = new THREE.Mesh(
+            new THREE.SphereGeometry(0.262, 18, 18, 0, Math.PI * 2, 0, Math.PI * 0.56),
+            new THREE.MeshStandardMaterial({ color: hairPalette[idx % hairPalette.length], roughness: 0.85 })
+        );
+        hair.position.set(0, 0.24, -0.01);
+        hair.rotation.x = -0.15;
+        headPivot.add(hair);
+
+        // [단서: 골전도 이어폰] 귀 뒤 미세 발광/진동 소자
+        const earboneMat = new THREE.MeshStandardMaterial({
+            color: 0x37474f,
+            emissive: 0xea80fc,
+            emissiveIntensity: 0.0,
+            roughness: 0.35
+        });
+        const earboneClue = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 10), earboneMat);
+        earboneClue.position.set(-0.24, 0.21, -0.04);
+        headPivot.add(earboneClue);
+
+        // [단서: AI 안경]
+        const glassesGroup = new THREE.Group();
+        glassesGroup.position.set(0, 0.23, 0.23);
+        headPivot.add(glassesGroup);
+
+        const frameMat = new THREE.MeshStandardMaterial({
+            color: 0x1b2631,
+            emissive: 0x00e5ff,
+            emissiveIntensity: 0.0,
+            metalness: 0.7,
+            roughness: 0.25
+        });
+        const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.025, 0.04), frameMat);
+        glassesGroup.add(bridge);
+
+        const lensMat = new THREE.MeshBasicMaterial({
+            color: 0x00e5ff,
+            transparent: true,
+            opacity: 0.06
+        });
+        const lLens = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.075, 0.02), lensMat);
+        lLens.position.set(-0.095, -0.01, 0.015);
+        const rLens = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.075, 0.02), lensMat);
+        rLens.position.set(0.095, -0.01, 0.015);
+        glassesGroup.add(lLens, rLens);
+
+        const hitBox = new THREE.Mesh(
+            new THREE.BoxGeometry(0.95, 1.6, 0.85),
+            new THREE.MeshBasicMaterial({ visible: false })
+        );
+        hitBox.position.set(0, 0.8, 0.02);
+        person.add(hitBox);
+
+        const seat = {
+            index: idx,
+            code: "#" + String(idx + 1).padStart(2, "0") + " (" + (row + 1) + "열 " + (col + 1) + "번)",
+            basePos: new THREE.Vector3(0, 0.68, -0.42),
+            root: root,
+            person: person,
+            torsoPivot: torsoPivot,
+            headPivot: headPivot,
+            wristPivot: wristPivot,
+            wristHudMat: wristHudMat,
+            earboneClue: earboneClue,
+            earboneMat: earboneMat,
+            eraserMat: eraserMat,
+            buttonClue: buttonClue,
+            buttonClueMat: buttonClueMat,
+            pincamClue: pincamClue,
+            pincamMat: pincamMat,
+            frameMat: frameMat,
+            lensMat: lensMat,
+            hitBox: hitBox,
+            archetype: ARCHETYPES.NORMAL,
+            clueIntensity: 0,
+            targetClueIntensity: 0,
+            phase: idx * 0.73,
+            isFlying: false,
+            exitedThroughDoor: false,
+            velocity: new THREE.Vector3(),
+            rotVelocity: new THREE.Vector3(),
+            respawnTimer: 0
+        };
+
+        hitBox.userData.seatIndex = idx;
+        hitTargets.push(hitBox);
+        scene.add(root);
+        return seat;
+    }
+
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            seats.push(buildSeat(r * COLS + c, c, r));
+        }
+    }
+
+    // =========================================================================
+    // 6. 투척 방망이(부메랑 회수 포함), 투사체, 파티클 및 효과음
+    // =========================================================================
+    const thrownBatGroup = new THREE.Group();
+    const tHandle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.04, 0.05, 0.45, 10),
+        new THREE.MeshStandardMaterial({ color: 0x212121 })
+    );
+    tHandle.position.y = -0.45;
+    const tBarrel = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.055, 1.15, 12),
+        new THREE.MeshStandardMaterial({ color: 0xff9100, emissive: 0x552200, metalness: 0.3, roughness: 0.35 })
+    );
+    thrownBatGroup.add(tHandle, tBarrel);
+    thrownBatGroup.visible = false;
+    scene.add(thrownBatGroup);
+
+    let thrownBatPos = new THREE.Vector3();
+    let thrownBatVel = new THREE.Vector3();
+    let thrownBatKind = "boomerang";
+    let thrownBatAge = 0;
+    let thrownBatDidHit = false;
+
+    const projectiles = [];
+    const projGeo = new THREE.SphereGeometry(0.11, 8, 8);
+
+    function spawnProjectile(origin, dir, speed, colorHex, kind, radius) {
+        const mesh = new THREE.Mesh(projGeo, new THREE.MeshBasicMaterial({ color: colorHex }));
+        mesh.position.copy(origin);
+        if (kind === "rifle") mesh.scale.set(0.7, 0.7, 3.2);
+        scene.add(mesh);
+        projectiles.push({
+            mesh: mesh,
+            vel: dir.clone().normalize().multiplyScalar(speed),
+            life: 1.6,
+            kind: kind,
+            radius: radius
+        });
+    }
+
+    const particles = [];
+    const partGeo = new THREE.BoxGeometry(0.12, 0.12, 0.12);
+    function spawnParticles(pos, colorHex, count, scaleSpread) {
+        const sp = scaleSpread || 1;
+        for (let i = 0; i < count; i++) {
+            const p = new THREE.Mesh(partGeo, new THREE.MeshBasicMaterial({ color: colorHex }));
+            p.position.copy(pos);
+            p.userData.vel = new THREE.Vector3(
+                (Math.random() - 0.5) * 16 * sp,
+                (Math.random() * 10 + 2) * sp,
+                (Math.random() - 0.5) * 16 * sp
+            );
+            p.userData.life = 0.6 + Math.random() * 0.35;
+            scene.add(p);
+            particles.push(p);
+        }
+    }
+
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playSound(f1, f2, dur, type, vol) {
+        try {
+            if (audioCtx.state === "suspended") audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type || "triangle";
+            const t = audioCtx.currentTime;
+            osc.frequency.setValueAtTime(f1, t);
+            osc.frequency.exponentialRampToValueAtTime(Math.max(25, f2), t + dur);
+            gain.gain.setValueAtTime(vol || 0.25, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(t);
+            osc.stop(t + dur);
+        } catch (e) {}
+    }
+
+    // =========================================================================
+    // 7. 점수 업그레이드 시스템 (4개 항목 × 5레벨)
+    // =========================================================================
+    const upgrades = {
+        clueSpeed: { lv: 1, maxLv: 5, baseCost: 200, name: "단서 포착 속도", desc: "조준 시 숨겨진 단서가 더 빠르게 선명해집니다." },
+        atkSpeed:  { lv: 1, maxLv: 5, baseCost: 220, name: "공격 속도 강화", desc: "방망이 휘두르기·사격·투척 쿨타임을 줄입니다." },
+        knockback: { lv: 1, maxLv: 5, baseCost: 250, name: "날리기 파워(넉백)", desc: "대상을 더 강하게 날려 출입문 퇴장을 유도합니다." },
+        doorBonus: { lv: 1, maxLv: 5, baseCost: 240, name: "문밖 퇴장 보너스", desc: "복도 밖 퇴장 시 추가 점수를 더 많이 획득합니다." }
+    };
+
+    function getUpgradeCost(key) {
+        const u = upgrades[key];
+        return Math.round(u.baseCost * Math.pow(1.45, u.lv - 1));
+    }
+
+    let score = 0;
+
+    function renderUpgradeModal() {
+        document.getElementById("upg-score-val").textContent = String(score);
+        const listEl = document.getElementById("upg-list");
+        listEl.innerHTML = "";
+        Object.keys(upgrades).forEach(function (key) {
+            const u = upgrades[key];
+            const cost = getUpgradeCost(key);
+            const isMax = u.lv >= u.maxLv;
+            const row = document.createElement("div");
+            row.className = "upg-row";
+            row.innerHTML =
+                '<div class="upg-info">' +
+                    '<strong>' + u.name + ' (Lv.' + u.lv + ' / ' + u.maxLv + ')</strong>' +
+                    '<span>' + u.desc + '</span>' +
+                '</div>' +
+                '<button class="upg-buy-btn" ' + (isMax || score < cost ? "disabled" : "") + '>' +
+                    (isMax ? "최대 레벨" : cost + "점 강화") +
+                '</button>';
+            const btn = row.querySelector("button");
+            btn.onclick = function () {
+                if (isMax || score < cost) return;
+                score -= cost;
+                u.lv += 1;
+                refreshHud();
+                renderUpgradeModal();
+                playSound(420, 780, 0.16, "triangle", 0.25);
+            };
+            listEl.appendChild(row);
+        });
+    }
+
+    let upgradeOpen = false;
+    const upgradeModalEl = document.getElementById("upgrade-modal");
+
+    function setUpgradeModal(open) {
+        upgradeOpen = open;
+        upgradeModalEl.style.display = open ? "flex" : "none";
+        if (open) {
+            renderUpgradeModal();
+            try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) {}
+        } else if (gameActive) {
+            try { if (canvas.requestPointerLock) canvas.requestPointerLock(); } catch (e) {}
+        }
+    }
+
+    document.getElementById("open-upg-btn").onclick = function () { setUpgradeModal(true); };
+    document.getElementById("close-upg-btn").onclick = function () { setUpgradeModal(false); };
+
+    // =========================================================================
+    // 8. 게임 상태, 1인칭 포인터 락 및 8단계 로직
+    // =========================================================================
+    let stageIdx = 0;
+    let gameActive = false;
+    let timeLeft = 50;
+    let caughtCount = 0;
+    let combo = 0;
+    let doorExits = 0;
+    let waveTimer = 0;
+    let attackCooldown = 0;
+    let actionAnimTimer = 0;
+    let actionAnimDuration = 0.25;
+    let actionHitTriggered = false;
+    let hitStopFrames = 0;
+    let screenShake = 0;
+
+    let yaw = 0;
+    let pitch = -0.06;
+    const keys = {};
+    let hoveredSeat = null;
+
+    const raycaster = new THREE.Raycaster();
+    const centerNdc = new THREE.Vector2(0, 0);
+    const crosshairEl = document.getElementById("crosshair");
+    const stageTitleEl = document.getElementById("stage-title");
+    const timeValEl = document.getElementById("time-val");
+    const caughtValEl = document.getElementById("caught-val");
+    const scoreValEl = document.getElementById("score-val");
+    const comboValEl = document.getElementById("combo-val");
+    const doorValEl = document.getElementById("door-val");
+    const aimSeatEl = document.getElementById("aim-seat");
+    const aimClueEl = document.getElementById("aim-clue");
+    const bannerMainEl = document.getElementById("banner-main");
+    const bannerSubEl = document.getElementById("banner-sub");
+    const overlayEl = document.getElementById("overlay");
+    const modalTitleEl = document.getElementById("modal-title");
+    const modalDescEl = document.getElementById("modal-desc");
+    const startBtnEl = document.getElementById("start-btn");
+    const stageGridEl = document.getElementById("stage-grid");
+
+    let bannerTimer = null;
+    function flashBanner(mainTxt, subTxt, colorStr) {
+        bannerMainEl.textContent = mainTxt;
+        bannerMainEl.style.color = colorStr || "#ffeb3b";
+        bannerSubEl.textContent = subTxt || "";
+        bannerMainEl.classList.add("show");
+        bannerSubEl.classList.add("show");
+        if (bannerTimer) clearTimeout(bannerTimer);
+        bannerTimer = setTimeout(function () {
+            bannerMainEl.classList.remove("show");
+            bannerSubEl.classList.remove("show");
+        }, 950);
+    }
+
+    function getCfg() { return STAGES[stageIdx]; }
+
+    function applyStageAtmosphere() {
+        const cfg = getCfg();
+        scene.background = new THREE.Color(cfg.sky);
+        scene.fog = new THREE.FogExp2(cfg.sky, 0.0072);
+        dirLight.color.setHex(cfg.lightColor);
+        dirLight.intensity = cfg.lightInt;
+    }
+
+    function refreshHud() {
+        const cfg = getCfg();
+        stageTitleEl.textContent = "단계 " + cfg.stage + " / 8 · " + cfg.name;
+        timeValEl.textContent = Math.max(0, timeLeft).toFixed(1) + "s";
+        caughtValEl.textContent = caughtCount + " / " + cfg.quota;
+        scoreValEl.textContent = String(score);
+        comboValEl.textContent = String(combo);
+        doorValEl.textContent = String(doorExits);
+    }
+
+    function resetSeat(s) {
+        s.archetype = ARCHETYPES.NORMAL;
+        s.clueIntensity = 0;
+        s.targetClueIntensity = 0;
+        s.isFlying = false;
+        s.exitedThroughDoor = false;
+        s.respawnTimer = 0;
+        s.person.position.copy(s.basePos);
+        s.person.rotation.set(0, 0, 0);
+        s.torsoPivot.rotation.set(0, 0, 0);
+        s.headPivot.rotation.set(0, 0, 0);
+        s.wristPivot.rotation.set(0, 0, 0);
+        s.wristHudMat.opacity = 0.04;
+        s.earboneMat.emissiveIntensity = 0;
+        s.eraserMat.emissiveIntensity = 0;
+        s.buttonClue.position.z = 0.31;
+        s.buttonClueMat.emissiveIntensity = 0;
+        s.pincamClue.position.z = 0.25;
+        s.pincamMat.emissiveIntensity = 0;
+        s.frameMat.emissiveIntensity = 0;
+        s.lensMat.opacity = 0.06;
+        if (!hitTargets.includes(s.hitBox)) hitTargets.push(s.hitBox);
+    }
+
+    function refreshSuspects() {
+        const cfg = getCfg();
+        const idleSeats = seats.filter(function (s) { return !s.isFlying; });
+        const targetTotal = cfg.minSus + Math.floor(Math.random() * (cfg.maxSus - cfg.minSus + 1));
+
+        let current = idleSeats.filter(function (s) { return s.archetype.isTarget; });
+        while (current.length > targetTotal) {
+            resetSeat(current.pop());
+        }
+
+        const normals = idleSeats.filter(function (s) { return !s.archetype.isTarget; });
+        for (let i = normals.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            const tmp = normals[i];
+            normals[i] = normals[j];
+            normals[j] = tmp;
+        }
+
+        const need = Math.max(0, targetTotal - current.length);
+        for (let k = 0; k < need && k < normals.length; k++) {
+            const chosen = normals[k];
+            chosen.archetype = TARGET_POOL[Math.floor(Math.random() * TARGET_POOL.length)];
+            const initClue = Math.max(0.16, cfg.revealBase - cfg.stealth * 0.22);
+            chosen.targetClueIntensity = Math.min(1.0, initClue + Math.random() * 0.35);
+        }
+    }
+
+    function launchSeat(seat, power, upVel, sourceWorldPos, kind) {
+        if (!seat || seat.isFlying) return;
+        const cfg = getCfg();
+        const kbScale = 1 + (upgrades.knockback.lv - 1) * 0.14;
+        const seatWorld = new THREE.Vector3();
+        seat.person.getWorldPosition(seatWorld);
+        seatWorld.y += 0.9;
+
+        if (seat.archetype.isTarget) {
+            seat.isFlying = true;
+            seat.exitedThroughDoor = false;
+            seat.respawnTimer = 3.2;
+            const hIdx = hitTargets.indexOf(seat.hitBox);
+            if (hIdx !== -1) hitTargets.splice(hIdx, 1);
+
+            combo += 1;
+            caughtCount += 1;
+            const gained = Math.round(seat.archetype.pts * cfg.mult * (1 + Math.min(combo - 1, 10) * 0.1));
+            score += gained;
+
+            const pushDir = new THREE.Vector3().subVectors(seatWorld, sourceWorldPos || camRig.position);
+            pushDir.y = 0;
+            if (pushDir.lengthSq() < 0.01) {
+                camera.getWorldDirection(pushDir);
+                pushDir.y = 0;
+            }
+            pushDir.normalize();
+
+            seat.velocity.set(
+                pushDir.x * power * kbScale + (Math.random() - 0.5) * 6,
+                upVel * (1 + (upgrades.knockback.lv - 1) * 0.08) + Math.random() * 4.5,
+                pushDir.z * power * kbScale - 6
+            );
+            seat.rotVelocity.set(
+                -11 - Math.random() * 6,
+                (Math.random() - 0.5) * 14,
+                (Math.random() - 0.5) * 14
+            );
+
+            hitStopFrames = kind === "shockbat" ? 3 : 2;
+            screenShake = Math.max(screenShake, kind === "shockbat" ? 0.32 : 0.24);
+            playSound(kind === "shockbat" ? 520 : 185, 44, 0.22, "triangle", 0.32);
+
+            const colorMap = {
+                BUTTON: 0xff5252,
+                PINCAM: 0xffd740,
+                SLEEPING: 0x90caf9,
+                EARBONE: 0xea80fc,
+                WRISTHUD: 0x69f0ae,
+                ERASER: 0xff9e80,
+                AI_GLASS: 0x00e5ff
+            };
+            spawnParticles(seatWorld, colorMap[seat.archetype.id] || 0x00e5ff, 16, 1.0);
+
+            flashBanner(seat.archetype.label + " 적발!!", "+" + gained + "점 · " + combo + "콤보", "#76ff03");
+            refreshHud();
+
+            if (caughtCount >= cfg.quota) {
+                setTimeout(function () {
+                    if (gameActive) endStage(true);
+                }, 420);
+            }
+        } else {
+            combo = 0;
+            score = Math.max(0, score - 70);
+            timeLeft = Math.max(0.5, timeLeft - 1.8);
+            screenShake = Math.max(screenShake, 0.2);
+            playSound(125, 65, 0.22, "sawtooth", 0.22);
+            spawnParticles(seatWorld, 0xff1744, 9, 0.8);
+            flashBanner("오인 타격!! 정상 응시자", "-70점 · 시간 -1.8s", "#ff5252");
+            refreshHud();
+        }
+    }
+
+    function applyAreaSplash(centerPos, splashRadius, power, upVel, kind) {
+        const isBomb = (kind === "bomb");
+        spawnParticles(centerPos, isBomb ? 0xff3d00 : 0xe040fb, isBomb ? 32 : 24, isBomb ? 1.5 : 1.25);
+        playSound(isBomb ? 110 : 150, 32, isBomb ? 0.35 : 0.25, "sawtooth", 0.35);
+        screenShake = Math.max(screenShake, isBomb ? 0.42 : 0.32);
+
+        const seatPos = new THREE.Vector3();
+        for (let i = 0; i < seats.length; i++) {
+            const s = seats[i];
+            if (s.isFlying) continue;
+            s.person.getWorldPosition(seatPos);
+            seatPos.y += 0.9;
+            if (seatPos.distanceTo(centerPos) <= splashRadius && s.archetype.isTarget) {
+                launchSeat(s, power, upVel, centerPos, kind);
+            }
+        }
+    }
+
+    function performAttack() {
+        if (!gameActive || upgradeOpen || attackCooldown > 0) return;
+        try {
+            if (canvas.requestPointerLock && document.pointerLockElement !== canvas) {
+                canvas.requestPointerLock();
+            }
+        } catch (e) {}
+
+        const w = WEAPONS[currentWeaponIdx];
+        const speedFactor = Math.max(0.55, 1 - (upgrades.atkSpeed.lv - 1) * 0.09);
+        attackCooldown = w.cooldown * speedFactor;
+        actionAnimTimer = Math.min(0.26, attackCooldown * 0.85);
+        actionAnimDuration = actionAnimTimer;
+        actionHitTriggered = false;
+
+        const camWorldPos = new THREE.Vector3();
+        const aimDir = new THREE.Vector3();
+        camera.getWorldPosition(camWorldPos);
+        camera.getWorldDirection(aimDir);
+        aimDir.normalize();
+
+        if (w.mode === "swing") {
+            playSound(280, 95, 0.14, "sine", 0.2);
+        } else if (w.mode === "gun") {
+            if (w.kind === "shotgun") {
+                playSound(210, 55, 0.18, "sawtooth", 0.28);
+                for (let p = 0; p < 5; p++) {
+                    const spread = aimDir.clone().add(new THREE.Vector3(
+                        (Math.random() - 0.5) * 0.12,
+                        (Math.random() - 0.5) * 0.09,
+                        (Math.random() - 0.5) * 0.12
+                    ));
+                    spawnProjectile(camWorldPos.clone().addScaledVector(aimDir, 1.1), spread, 74, w.color, w.kind, w.radius);
+                }
+            } else {
+                playSound(w.kind === "rifle" ? 640 : 480, 120, 0.12, "square", 0.18);
+                spawnProjectile(camWorldPos.clone().addScaledVector(aimDir, 1.1), aimDir, w.kind === "rifle" ? 96 : 80, w.color, w.kind, w.radius);
+            }
+        } else if (w.mode === "throw") {
+            playSound(340, 110, 0.18, "triangle", 0.25);
+            if (!thrownBatActive) {
+                thrownBatActive = true;
+                thrownBatKind = w.kind;
+                thrownBatAge = 0;
+                thrownBatDidHit = false;
+                thrownBatPos.copy(camWorldPos).addScaledVector(aimDir, 1.2);
+                thrownBatVel.copy(aimDir).multiplyScalar(42);
+                thrownBatVel.y += 4.5;
+                thrownBatGroup.position.copy(thrownBatPos);
+                thrownBatGroup.visible = true;
+                tBarrel.material.color.setHex(w.kind === "bomb" ? 0x37474f : 0xffab40);
+                tBarrel.material.emissive.setHex(w.kind === "bomb" ? 0xff1744 : 0x552200);
+                viewBatGroup.visible = false;
+            }
+        }
+    }
+
+    function startStage(idx) {
+        stageIdx = Math.max(0, Math.min(STAGES.length - 1, idx));
+        const cfg = getCfg();
+        applyStageAtmosphere();
+
+        timeLeft = cfg.duration;
+        caughtCount = 0;
+        combo = 0;
+        waveTimer = 0.35;
+        attackCooldown = 0;
+        thrownBatActive = false;
+        thrownBatGroup.visible = false;
+        upgradeOpen = false;
+        upgradeModalEl.style.display = "none";
+
+        camRig.position.set(0, 1.85, 16.5);
+        yaw = 0;
+        pitch = -0.06;
+
+        for (let i = 0; i < projectiles.length; i++) scene.remove(projectiles[i].mesh);
+        projectiles.length = 0;
+
+        for (let d = 0; d < exitDoors.length; d++) {
+            exitDoors[d].openAngle = 0;
+            exitDoors[d].angularVel = 0;
+            exitDoors[d].pivot.rotation.y = 0;
+        }
+
+        for (let s = 0; s < seats.length; s++) resetSeat(seats[s]);
+        refreshSuspects();
+        selectWeapon(currentWeaponIdx);
+
+        gameActive = true;
+        overlayEl.style.display = "none";
+        refreshHud();
+        try { if (canvas.requestPointerLock) canvas.requestPointerLock(); } catch (e) {}
+        flashBanner("단계 " + cfg.stage + " 시작!", "목표 " + cfg.quota + "명 · 제한 " + cfg.duration + "초", "#4dd0e1");
+    }
+
+    function endStage(cleared) {
+        gameActive = false;
+        upgradeOpen = false;
+        upgradeModalEl.style.display = "none";
+        try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) {}
+
+        const cfg = getCfg();
+        if (cleared) {
+            const bonus = Math.round(timeLeft * 15 * cfg.mult);
+            score += bonus;
+            refreshHud();
+
+            if (stageIdx < STAGES.length - 1) {
+                modalTitleEl.textContent = "단계 " + cfg.stage + " 단속 성공!";
+                modalDescEl.innerHTML =
+                    "목표 <strong>" + cfg.quota + "명</strong> 적발 완료! (보너스 +" + bonus + "점, 총점 " + score + "점)<br>" +
+                    "문밖 퇴장 <strong>" + doorExits + "회</strong> 기록! 다음 단계로 진행하세요.";
+                startBtnEl.textContent = "단계 " + (cfg.stage + 1) + " 시작";
+                startBtnEl.onclick = function () { startStage(stageIdx + 1); };
+            } else {
+                modalTitleEl.textContent = "8단계 전 과정 정복!";
+                modalDescEl.innerHTML =
+                    "50인 시험장의 단속 임무를 모두 완수했습니다!<br>" +
+                    "최종 점수: <strong>" + score + "점</strong> · 문밖 퇴장: <strong>" + doorExits + "회</strong>";
+                startBtnEl.textContent = "1단계부터 다시 시작";
+                startBtnEl.onclick = function () { startStage(0); };
+            }
+        } else {
+            modalTitleEl.textContent = "시간 종료 — 단계 " + cfg.stage + " 실패";
+            modalDescEl.innerHTML =
+                "목표 <strong>" + cfg.quota + "명</strong> 중 <strong>" + caughtCount + "명</strong>을 적발했습니다.<br>" +
+                "점수로 장비를 업그레이드(U)하고 다시 도전해 보세요.";
+            startBtnEl.textContent = "단계 " + cfg.stage + " 재도전";
+            startBtnEl.onclick = function () { startStage(stageIdx); };
+        }
+        renderStageButtons();
+        overlayEl.style.display = "flex";
+    }
+
+    function renderStageButtons() {
+        stageGridEl.innerHTML = "";
+        for (let i = 0; i < STAGES.length; i++) {
+            const b = document.createElement("button");
+            b.className = "stage-btn" + (i === stageIdx ? " active" : "");
+            b.textContent = (i + 1) + "단계";
+            b.onclick = (function (index) {
+                return function () {
+                    stageIdx = index;
+                    applyStageAtmosphere();
+                    renderStageButtons();
+                    startBtnEl.textContent = "단계 " + (index + 1) + " 시작하기";
+                    startBtnEl.onclick = function () { startStage(index); };
+                };
+            })(i);
+            stageGridEl.appendChild(b);
+        }
+    }
+    renderStageButtons();
+    startBtnEl.onclick = function () { startStage(stageIdx); };
+
+    // =========================================================================
+    // 9. 조준 및 7종 단서 안내 갱신
+    // =========================================================================
+    function updateAim(dt) {
+        raycaster.setFromCamera(centerNdc, camera);
+        const hits = raycaster.intersectObjects(hitTargets, false);
+        hoveredSeat = null;
+
+        const clueRate = 0.78 * (1 + (upgrades.clueSpeed.lv - 1) * 0.25);
+
+        if (hits.length > 0) {
+            const idx = hits[0].object.userData.seatIndex;
+            const s = seats[idx];
+            if (s && !s.isFlying) {
+                hoveredSeat = s;
+                s.targetClueIntensity = Math.min(1.0, s.targetClueIntensity + dt * clueRate);
+            }
+        }
+
+        if (hoveredSeat && hoveredSeat.archetype.isTarget && hoveredSeat.clueIntensity >= 0.22) {
+            crosshairEl.classList.add("locked");
+        } else {
+            crosshairEl.classList.remove("locked");
+        }
+
+        if (!hoveredSeat) {
+            aimSeatEl.textContent = "좌석 #--";
+            aimClueEl.textContent = "마우스로 1인칭 시점을 돌려 50명의 단서를 확인하세요.";
+            return;
+        }
+
+        aimSeatEl.textContent = "좌석 " + hoveredSeat.code;
+        const clueTextMap = {
+            SLEEPING: "단서: 고개가 푹 숙여진 채 규칙적으로 상체가 들썩임 (잠든 사람)",
+            AI_GLASS: "단서: 안경 시안광과 허공 시선 스캔 포착 (AI 안경)",
+            BUTTON:   "단서: 셔츠 단추 위치에서 미세한 붉은 LED 점멸 (단추 위장)",
+            PINCAM:   "단서: 상의 측면에 초소형 렌즈 반사광 포착 (핀카메라)",
+            EARBONE:  "단서: 귀 뒤 골전도 수신기 발광 및 리듬에 맞춘 고개 움직임 (골전도 이어폰)",
+            WRISTHUD: "단서: 손목을 살짝 들어 올리며 초록빛 손목 화면 응시 (손목 초소형 화면)",
+            ERASER:   "단서: 책상 위 지우개를 비정상적으로 오래 응시하며 고개 기울임 (지우개 컨닝)"
+        };
+
+        if (!hoveredSeat.archetype.isTarget || hoveredSeat.clueIntensity < 0.22) {
+            aimClueEl.textContent = "겉보기엔 평범하게 시험지를 보는 중... (조준 시 단서 선명화)";
+        } else {
+            aimClueEl.textContent = clueTextMap[hoveredSeat.archetype.id] || "이상 징후 포착!";
+        }
+    }
+
+    // =========================================================================
+    // 10. 입력 이벤트 등록
+    // =========================================================================
+    window.addEventListener("mousemove", function (e) {
+        if (!gameActive || upgradeOpen) return;
+        const sens = 0.0023;
+        if (document.pointerLockElement === canvas) {
+            yaw -= e.movementX * sens;
+            pitch -= e.movementY * sens;
+        } else {
+            const nx = (e.clientX / window.innerWidth) * 2 - 1;
+            const ny = (e.clientY / window.innerHeight) * 2 - 1;
+            yaw = -nx * 1.45;
+            pitch = -0.06 - ny * 0.55;
+        }
+        pitch = Math.max(-0.82, Math.min(0.55, pitch));
+    });
+
+    window.addEventListener("mousedown", function (e) {
+        if (e.button === 0 && gameActive && !upgradeOpen) {
+            performAttack();
+        }
+    });
+
+    window.addEventListener("keydown", function (e) {
+        keys[e.code] = true;
+        if (e.key >= "1" && e.key <= "8") {
+            selectWeapon(parseInt(e.key, 10) - 1);
+        }
+        if (e.code === "KeyU" && gameActive) {
+            setUpgradeModal(!upgradeOpen);
+        }
+        if (e.code === "Space" && gameActive && !upgradeOpen) {
+            e.preventDefault();
+            performAttack();
+        }
+    });
+
+    window.addEventListener("keyup", function (e) {
+        keys[e.code] = false;
+    });
+
+    window.addEventListener("resize", function () {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // 11. 메인 1인칭 물리 및 애니메이션 루프
+    // =========================================================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const elapsed = clock.getElapsedTime();
+
+        if (hitStopFrames > 0) {
+            hitStopFrames--;
+            renderer.render(scene, camera);
+            return;
+        }
+
+        if (attackCooldown > 0) attackCooldown = Math.max(0, attackCooldown - dt);
+
+        if (gameActive && !upgradeOpen) {
+            timeLeft -= dt;
+            if (timeLeft <= 0) {
+                timeLeft = 0;
+                refreshHud();
+                endStage(false);
+            } else {
+                refreshHud();
+            }
+
+            waveTimer -= dt;
+            if (waveTimer <= 0) {
+                waveTimer = 4.2;
+                refreshSuspects();
+            }
+        }
+
+        if (gameActive && !upgradeOpen) {
+            const forwardVec = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+            const rightVec = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+            const moveStep = 11.5 * dt;
+
+            if (keys["KeyW"] || keys["ArrowUp"]) camRig.position.addScaledVector(forwardVec, moveStep);
+            if (keys["KeyS"] || keys["ArrowDown"]) camRig.position.addScaledVector(forwardVec, -moveStep);
+            if (keys["KeyA"] || keys["ArrowLeft"]) camRig.position.addScaledVector(rightVec, -moveStep);
+            if (keys["KeyD"] || keys["ArrowRight"]) camRig.position.addScaledVector(rightVec, moveStep);
+
+            camRig.position.x = Math.max(-24, Math.min(24, camRig.position.x));
+            camRig.position.z = Math.max(-32, Math.min(19.5, camRig.position.z));
+        }
+
+        const sX = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
+        const sY = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
+        if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 1.9);
+
+        camera.position.set(sX, sY, 0);
+        camera.rotation.order = "YXZ";
+        camera.rotation.y = yaw;
+        camera.rotation.x = pitch;
+
+        // 출입문 스프링 회전
+        for (let d = 0; d < exitDoors.length; d++) {
+            const door = exitDoors[d];
+            const springForce = -door.openAngle * 14.0 - door.angularVel * 3.2;
+            door.angularVel += springForce * dt;
+            door.openAngle += door.angularVel * dt;
+            door.openAngle = Math.max(-1.45, Math.min(1.45, door.openAngle));
+            door.pivot.rotation.y = door.openAngle;
+        }
+
+        // 1인칭 무기 스윙/사격/투척 애니메이션
+        const curWeapon = WEAPONS[currentWeaponIdx];
+        if (actionAnimTimer > 0) {
+            actionAnimTimer = Math.max(0, actionAnimTimer - dt);
+            const t = 1.0 - (actionAnimTimer / Math.max(0.01, actionAnimDuration));
+            const arc = Math.sin(t * Math.PI);
+
+            if (curWeapon.mode === "swing") {
+                if (curWeapon.kind === "hammer") {
+                    viewHammerGroup.rotation.x = -0.3 - arc * 1.45;
+                    viewHammerGroup.position.set(-arc * 0.25, arc * 0.22, -arc * 0.25);
+                } else {
+                    viewBatGroup.rotation.z = batIdleRot.z + arc * 1.65;
+                    viewBatGroup.rotation.y = batIdleRot.y - arc * 1.35;
+                    viewBatGroup.position.set(-arc * 0.52, arc * 0.16, -arc * 0.35);
+                }
+
+                if (!actionHitTriggered && t >= 0.35) {
+                    actionHitTriggered = true;
+                    const camPos = new THREE.Vector3();
+                    const fDir = new THREE.Vector3();
+                    camera.getWorldPosition(camPos);
+                    camera.getWorldDirection(fDir);
+                    fDir.normalize();
+
+                    if (curWeapon.kind === "hammer") {
+                        const slamPos = camPos.clone().addScaledVector(fDir, 5.5);
+                        slamPos.y = 1.1;
+                        applyAreaSplash(slamPos, curWeapon.radius, curWeapon.power, curWeapon.up, "hammer");
+                    } else {
+                        let bestSeat = hoveredSeat;
+                        let bestDist = 15.5;
+                        const sPos = new THREE.Vector3();
+                        for (let i = 0; i < seats.length; i++) {
+                            const s = seats[i];
+                            if (s.isFlying) continue;
+                            s.person.getWorldPosition(sPos);
+                            sPos.y += 0.85;
+                            const toSeat = new THREE.Vector3().subVectors(sPos, camPos);
+                            const dist = toSeat.length();
+                            if (dist < bestDist) {
+                                toSeat.normalize();
+                                if (fDir.dot(toSeat) > 0.87 && s.archetype.isTarget) {
+                                    bestDist = dist;
+                                    bestSeat = s;
+                                }
+                            }
+                        }
+                        if (bestSeat) {
+                            launchSeat(bestSeat, curWeapon.power, curWeapon.up, camPos, curWeapon.kind);
+                        }
+                    }
+                }
+            } else if (curWeapon.mode === "gun") {
+                viewGunGroup.position.z = arc * 0.16;
+                viewGunGroup.rotation.x = arc * 0.28;
+            } else if (curWeapon.mode === "throw") {
+                viewBatGroup.rotation.x = -arc * 1.1;
+            }
+        } else {
+            viewBatGroup.position.set(0, 0, 0);
+            viewBatGroup.rotation.copy(batIdleRot);
+            viewGunGroup.position.set(0, 0, 0);
+            viewGunGroup.rotation.set(0, 0, 0);
+            viewHammerGroup.position.set(0, 0, 0);
+            viewHammerGroup.rotation.set(0, 0, 0);
+        }
+
+        // 던진 방망이 물리 (부메랑 회수 / 폭탄 폭발)
+        if (thrownBatActive) {
+            thrownBatAge += dt;
+            thrownBatVel.y -= 14 * dt;
+
+            if (thrownBatKind === "boomerang" && thrownBatAge > 0.52) {
+                const camWorld = new THREE.Vector3();
+                camera.getWorldPosition(camWorld);
+                camWorld.y -= 0.25;
+                const toPlayer = new THREE.Vector3().subVectors(camWorld, thrownBatPos).normalize();
+                thrownBatVel.lerp(toPlayer.multiplyScalar(42), Math.min(1, dt * 8.5));
+            }
+
+            thrownBatPos.addScaledVector(thrownBatVel, dt);
+            thrownBatGroup.position.copy(thrownBatPos);
+            thrownBatGroup.rotation.z += 24 * dt;
+            thrownBatGroup.rotation.x += 13 * dt;
+
+            const sPos = new THREE.Vector3();
+            for (let i = 0; i < seats.length; i++) {
+                const s = seats[i];
+                if (s.isFlying) continue;
+                s.person.getWorldPosition(sPos);
+                sPos.y += 0.85;
+                if (thrownBatPos.distanceTo(sPos) < 1.38) {
+                    if (thrownBatKind === "bomb") {
+                        applyAreaSplash(thrownBatPos, 6.0, 39, 17, "bomb");
+                        thrownBatActive = false;
+                        thrownBatGroup.visible = false;
+                        if (curWeapon.mode === "throw") viewBatGroup.visible = true;
+                        break;
+                    } else if (!thrownBatDidHit) {
+                        thrownBatDidHit = true;
+                        launchSeat(s, 31, 14, thrownBatPos, "boomerang");
+                    }
+                }
+            }
+
+            const camNow = new THREE.Vector3();
+            camera.getWorldPosition(camNow);
+            const returned = (thrownBatKind === "boomerang" && thrownBatAge > 0.65 && thrownBatPos.distanceTo(camNow) < 1.6);
+
+            if (thrownBatActive && (returned || thrownBatPos.y <= 0.15 || thrownBatAge > 1.75)) {
+                if (thrownBatKind === "bomb") {
+                    applyAreaSplash(thrownBatPos, 6.0, 39, 17, "bomb");
+                }
+                thrownBatActive = false;
+                thrownBatGroup.visible = false;
+                if (curWeapon.mode === "throw") viewBatGroup.visible = true;
+            }
+        }
+
+        // 총알 / 다트 / 펄스 빔 / 산탄 투사체 업데이트
+        for (let pIdx = projectiles.length - 1; pIdx >= 0; pIdx--) {
+            const pr = projectiles[pIdx];
+            pr.life -= dt;
+            pr.mesh.position.addScaledVector(pr.vel, dt);
+
+            let hitSomething = false;
+            const seatWorld = new THREE.Vector3();
+            for (let sIdx = 0; sIdx < seats.length; sIdx++) {
+                const s = seats[sIdx];
+                if (s.isFlying) continue;
+                s.person.getWorldPosition(seatWorld);
+                seatWorld.y += 0.85;
+                if (pr.mesh.position.distanceTo(seatWorld) <= pr.radius) {
+                    const wCfg = WEAPONS.find(function (item) { return item.kind === pr.kind; }) || WEAPONS[2];
+                    launchSeat(s, wCfg.power, wCfg.up, pr.mesh.position, pr.kind);
+                    hitSomething = true;
+                    break;
+                }
+            }
+
+            if (hitSomething || pr.life <= 0 || pr.mesh.position.y <= 0) {
+                scene.remove(pr.mesh);
+                projectiles.splice(pIdx, 1);
+            }
+        }
+
+        if (gameActive && !upgradeOpen) {
+            updateAim(dt);
+        }
+
+        // 50명 응시자 비행 + 출입문 충돌 & 문밖 복도 퇴장 판정
+        const worldPersonPos = new THREE.Vector3();
+        for (let i = 0; i < seats.length; i++) {
+            const s = seats[i];
+            if (s.isFlying) {
+                s.velocity.y -= 25 * dt;
+                s.person.position.addScaledVector(s.velocity, dt);
+                s.person.rotation.x += s.rotVelocity.x * dt;
+                s.person.rotation.y += s.rotVelocity.y * dt;
+                s.person.rotation.z += s.rotVelocity.z * dt;
+
+                s.person.getWorldPosition(worldPersonPos);
+
+                if (!s.exitedThroughDoor && worldPersonPos.z <= EXIT_Z_BOUNDARY + 0.6) {
+                    let nearDoor = null;
+                    for (let d = 0; d < exitDoors.length; d++) {
+                        const door = exitDoors[d];
+                        if (Math.abs(worldPersonPos.x - door.centerX) <= door.halfWidth + 1.4) {
+                            nearDoor = door;
+                            break;
+                        }
+                    }
+
+                    if (nearDoor) {
+                        s.exitedThroughDoor = true;
+                        nearDoor.angularVel = (worldPersonPos.x < nearDoor.centerX ? 1 : -1) * 9.5;
+                        s.velocity.z *= 1.15;
+                        s.velocity.y = Math.max(s.velocity.y, 6.5);
+
+                        doorExits += 1;
+                        const doorBonus = Math.round(85 * getCfg().mult * (1 + (upgrades.doorBonus.lv - 1) * 0.25));
+                        score += doorBonus;
+                        refreshHud();
+                        playSound(240, 620, 0.22, "triangle", 0.26);
+                        spawnParticles(worldPersonPos, 0xffd54f, 18, 1.2);
+                        flashBanner("문밖으로 날아감!!", "출입문 퇴장 보너스 +" + doorBonus + "점", "#ffd54f");
+                    } else {
+                        s.person.position.z = EXIT_Z_BOUNDARY + 0.8 - s.root.position.z;
+                        s.velocity.z *= -0.35;
+                    }
+                }
+
+                if (worldPersonPos.z < -56.5) {
+                    s.person.position.z = -56.5 - s.root.position.z;
+                    s.velocity.z *= -0.3;
+                }
+
+                if (s.person.position.y < 0.35) {
+                    s.person.position.y = 0.35;
+                    s.velocity.y *= -0.45;
+                    s.velocity.x *= 0.75;
+                    s.velocity.z *= 0.75;
+                }
+
+                s.respawnTimer -= dt;
+                if (s.respawnTimer <= 0 && gameActive) {
+                    resetSeat(s);
+                }
+                continue;
+            }
+
+            s.clueIntensity += (s.targetClueIntensity - s.clueIntensity) * Math.min(1, dt * 5.0);
+            const ci = s.clueIntensity;
+
+            s.torsoPivot.rotation.set(0, 0, 0);
+            s.headPivot.rotation.set(0, 0, 0);
+            s.wristPivot.rotation.set(0, 0, 0);
+            s.wristHudMat.opacity = 0.04;
+            s.earboneMat.emissiveIntensity = 0;
+            s.eraserMat.emissiveIntensity = 0;
+            s.buttonClue.position.z = 0.31;
+            s.buttonClueMat.emissiveIntensity = 0;
+            s.pincamClue.position.z = 0.25;
+            s.pincamMat.emissiveIntensity = 0;
+            s.frameMat.emissiveIntensity = 0;
+            s.lensMat.opacity = 0.05;
+
+            if (s.archetype.id === "NORMAL") {
+                s.headPivot.rotation.x = 0.24 + Math.sin(elapsed * 2.0 + s.phase) * 0.03;
+                s.headPivot.rotation.y = Math.sin(elapsed * 1.1 + s.phase) * 0.05;
+            } else if (s.archetype.id === "SLEEPING") {
+                const breath = Math.sin(elapsed * 2.4 + s.phase);
+                s.torsoPivot.rotation.x = 0.16 + breath * (0.025 + ci * 0.045);
+                s.headPivot.rotation.x = 0.56 + breath * (0.03 + ci * 0.05);
+                s.headPivot.rotation.z = Math.sin(elapsed * 0.9 + s.phase) * 0.08;
+            } else if (s.archetype.id === "AI_GLASS") {
+                s.headPivot.rotation.x = -0.05;
+                const step = Math.floor((elapsed * 1.8 + s.phase) % 3) - 1;
+                s.headPivot.rotation.y = step * (0.09 + ci * 0.12);
+                const pulse = 0.5 + 0.5 * Math.sin(elapsed * 7.0 + s.phase);
+                s.frameMat.emissiveIntensity = ci * (0.35 + pulse * 0.75);
+                s.lensMat.opacity = 0.08 + ci * (0.35 + pulse * 0.45);
+            } else if (s.archetype.id === "BUTTON") {
+                s.headPivot.rotation.x = 0.22;
+                const blink = Math.sin(elapsed * 8.5 + s.phase) > 0.35 ? 1 : 0;
+                s.buttonClue.position.z = 0.31 + ci * 0.025;
+                s.buttonClueMat.emissiveIntensity = ci * blink * 1.8;
+            } else if (s.archetype.id === "PINCAM") {
+                s.headPivot.rotation.x = 0.18;
+                s.torsoPivot.rotation.y = Math.sin(elapsed * 1.6 + s.phase) * (0.06 + ci * 0.08);
+                const glint = Math.pow(Math.max(0, Math.sin(elapsed * 6.0 + s.phase)), 6);
+                s.pincamClue.position.z = 0.25 + ci * 0.02;
+                s.pincamMat.emissiveIntensity = ci * (0.2 + glint * 2.2);
+            } else if (s.archetype.id === "EARBONE") {
+                const beat = Math.sin(elapsed * 5.2 + s.phase);
+                s.headPivot.rotation.x = 0.12 + beat * (0.02 + ci * 0.04);
+                s.headPivot.rotation.z = beat * (0.03 + ci * 0.06);
+                s.earboneMat.emissiveIntensity = ci * (0.4 + 0.6 * Math.abs(beat));
+            } else if (s.archetype.id === "WRISTHUD") {
+                s.headPivot.rotation.x = 0.28;
+                s.headPivot.rotation.y = 0.14;
+                s.wristPivot.rotation.x = -0.35 - ci * 0.35;
+                s.wristHudMat.opacity = 0.08 + ci * 0.72;
+            } else if (s.archetype.id === "ERASER") {
+                s.headPivot.rotation.x = 0.34;
+                s.headPivot.rotation.z = 0.14 + Math.sin(elapsed * 2.5 + s.phase) * 0.05;
+                s.eraserMat.emissiveIntensity = ci * (0.35 + 0.55 * Math.sin(elapsed * 4.5 + s.phase));
+            }
+        }
+
+        // 파티클 업데이트
+        for (let idx = particles.length - 1; idx >= 0; idx--) {
+            const p = particles[idx];
+            p.userData.vel.y -= 24 * dt;
+            p.position.addScaledVector(p.userData.vel, dt);
+            p.rotation.x += 9 * dt;
+            p.rotation.y += 9 * dt;
+            p.userData.life -= dt;
+            p.scale.setScalar(Math.max(0.01, p.userData.life));
+            if (p.userData.life <= 0) {
+                scene.remove(p);
+                particles.splice(idx, 1);
+            }
+        }
+
+        renderer.render(scene, camera);
+    }
+
+    animate();
+})();
+</script>
+</body>
+</html>

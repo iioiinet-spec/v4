@@ -1,0 +1,2320 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>참새 생태 시뮬레이션 (Sparrow Ecosystem)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Noto Sans KR', sans-serif;
+      user-select: none;
+      overflow: hidden;
+    }
+    /* 커스텀 스크롤바 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(0, 0, 0, 0.05);
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(120, 113, 108, 0.4);
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(120, 113, 108, 0.7);
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="bg-stone-900 text-stone-800 h-screen w-screen flex flex-col overflow-hidden">
+
+  <!-- 상단 상태 및 환경 제어 바 -->
+  <header class="bg-white/95 backdrop-blur-md border-b border-stone-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-20 shadow-sm shrink-0">
+    <!-- 타이틀 및 환경 인디케이터 -->
+    <div class="flex items-center gap-3 flex-wrap">
+      <div class="flex items-center gap-2">
+        <span class="text-2xl">🐦</span>
+        <h1 class="font-black text-base sm:text-lg text-amber-900 tracking-tight">참새 생태 시뮬레이션</h1>
+      </div>
+
+      <div class="flex items-center gap-1.5 bg-stone-100 px-2.5 py-1 rounded-full text-xs sm:text-sm font-bold text-stone-700 border border-stone-200">
+        <span id="ui-day">1일차</span>
+        <span class="text-stone-300">|</span>
+        <span id="ui-time-icon">☀️</span>
+        <span id="ui-time">낮 12:00</span>
+      </div>
+
+      <!-- 계절 선택 -->
+      <div class="flex items-center bg-stone-100 rounded-full p-0.5 border border-stone-200 text-xs font-bold">
+        <button onclick="sim.setSeason('spring')" id="btn-season-spring" class="season-btn px-2 py-1 rounded-full transition">🌸봄</button>
+        <button onclick="sim.setSeason('summer')" id="btn-season-summer" class="season-btn px-2 py-1 rounded-full transition">🌿여름</button>
+        <button onclick="sim.setSeason('autumn')" id="btn-season-autumn" class="season-btn px-2 py-1 rounded-full transition">🍁가을</button>
+        <button onclick="sim.setSeason('winter')" id="btn-season-winter" class="season-btn px-2 py-1 rounded-full transition">❄️겨울</button>
+      </div>
+
+      <!-- 날씨 선택 -->
+      <div class="flex items-center bg-stone-100 rounded-full p-0.5 border border-stone-200 text-xs font-bold">
+        <button onclick="sim.setWeather('clear')" id="btn-weather-clear" class="weather-btn px-2 py-1 rounded-full transition">☀️맑음</button>
+        <button onclick="sim.setWeather('cloudy')" id="btn-weather-cloudy" class="weather-btn px-2 py-1 rounded-full transition">☁️흐림</button>
+        <button onclick="sim.setWeather('rain')" id="btn-weather-rain" class="weather-btn px-2 py-1 rounded-full transition">🌧️비</button>
+        <button onclick="sim.setWeather('snow')" id="btn-weather-snow" class="weather-btn px-2 py-1 rounded-full transition">🌨️눈</button>
+      </div>
+
+      <!-- 낮/밤 빠른 전환 -->
+      <button onclick="sim.toggleDayNight()" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded-full text-xs font-bold transition">
+        🌓 낮/밤 전환
+      </button>
+    </div>
+
+    <!-- 시뮬레이션 속도 및 통계 -->
+    <div class="flex items-center gap-2 flex-wrap">
+      <div class="flex items-center gap-2 bg-amber-50 border border-amber-200 px-3 py-1 rounded-full text-xs font-bold text-amber-900">
+        <span>🐦 <span id="ui-sparrow-count">0</span>마리</span>
+        <span class="text-amber-300">|</span>
+        <span>🥚 <span id="ui-egg-count">0</span>개</span>
+        <span class="text-amber-300">|</span>
+        <span>🌾 먹이 <span id="ui-food-count">0</span></span>
+      </div>
+
+      <div class="flex items-center bg-stone-800 text-white rounded-full p-0.5 text-xs font-bold">
+        <button onclick="sim.togglePause()" id="btn-pause" class="px-2.5 py-1 rounded-full hover:bg-stone-700 transition">⏸️ 일시정지</button>
+        <button onclick="sim.setSpeed(1)" id="btn-speed-1" class="speed-btn px-2 py-1 rounded-full bg-amber-500 text-stone-900 transition">1x</button>
+        <button onclick="sim.setSpeed(2)" id="btn-speed-2" class="speed-btn px-2 py-1 rounded-full hover:bg-stone-700 transition">2x</button>
+        <button onclick="sim.setSpeed(4)" id="btn-speed-4" class="speed-btn px-2 py-1 rounded-full hover:bg-stone-700 transition">4x</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 콘텐츠 영역 (캔버스 + 우측 정보 사이드바) -->
+  <div class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+    
+    <!-- 시뮬레이션 캔버스 컨테이너 -->
+    <div id="canvas-container" class="flex-1 relative h-full w-full overflow-hidden">
+      <canvas id="simCanvas"></canvas>
+
+      <!-- 포식자 경고 배너 -->
+      <div id="predator-alert" class="hidden absolute top-4 left-1/2 -translate-x-1/2 bg-red-600/95 text-white px-4 py-2 rounded-full font-bold text-sm shadow-lg border-2 border-red-300 animate-bounce flex items-center gap-2 pointer-events-none">
+        <span>🦅</span>
+        <span id="predator-alert-text">포식자가 나타났습니다! 참새들이 대피합니다!</span>
+      </div>
+
+      <!-- 하단 액션 툴바 (플로팅) -->
+      <div class="absolute bottom-3 left-1/2 -translate-x-1/2 bg-white/95 backdrop-blur-md border border-stone-200 shadow-xl rounded-2xl p-2 flex flex-wrap items-center justify-center gap-1.5 z-10 max-w-[95vw]">
+        <div class="flex items-center gap-1 bg-stone-100 rounded-xl px-2 py-1 border border-stone-200">
+          <select id="spawn-personality" class="bg-transparent text-xs font-bold text-stone-700 focus:outline-none cursor-pointer">
+            <option value="RANDOM">🎲 랜덤 성격</option>
+          </select>
+          <button onclick="sim.spawnSparrowFromUI()" class="bg-amber-500 hover:bg-amber-600 active:scale-95 text-white text-xs font-bold px-2.5 py-1 rounded-lg shadow-sm transition">
+            + 참새 추가
+          </button>
+        </div>
+
+        <button onclick="sim.dropFoodBurst(12)" class="bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow-sm transition flex items-center gap-1">
+          <span>🌾</span> 먹이 뿌리기
+        </button>
+
+        <button onclick="sim.spawnPredator()" class="bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow-sm transition flex items-center gap-1">
+          <span>🦅</span> 포식자 습격
+        </button>
+
+        <button onclick="sim.toggleLiveRoster()" class="bg-amber-600 hover:bg-amber-700 active:scale-95 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow-sm transition flex items-center gap-1">
+          <span>📋</span> 생존 참새 도감 (<span id="btn-roster-count">0</span>)
+        </button>
+
+        <button onclick="sim.togglePersonalityGuide()" class="bg-stone-700 hover:bg-stone-800 active:scale-95 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow-sm transition flex items-center gap-1">
+          <span>📖</span> 성격 도감
+        </button>
+      </div>
+    </div>
+
+    <!-- 우측 사이드바: 개체 집중 관찰 패널 & 실시간 사건 로그 -->
+    <aside class="w-full lg:w-96 bg-white border-t lg:border-t-0 lg:border-l border-stone-200 flex flex-col h-72 lg:h-full shrink-0 z-10 shadow-lg">
+      
+      <!-- 선택된 개체 집중 관찰 패널 -->
+      <div id="inspector-panel" class="p-3 border-b border-stone-200 bg-stone-50/90 overflow-y-auto max-h-44 lg:max-h-[62%]">
+        <div class="flex items-center justify-between mb-2">
+          <div class="flex items-center gap-1.5">
+            <h2 class="text-xs font-black text-amber-900 uppercase tracking-wider">🔍 개체 집중 관찰</h2>
+            <button id="btn-follow-toggle" onclick="sim.toggleFollowSelected()" class="hidden px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-200 transition">
+              🎯 시점 추적 OFF
+            </button>
+          </div>
+          <button id="btn-clear-selection" onclick="sim.clearSelection()" class="hidden text-xs text-stone-400 hover:text-stone-700 font-bold px-1.5 py-0.5 rounded hover:bg-stone-200/60">닫기 ✕</button>
+        </div>
+        <div id="inspector-content" class="text-xs text-stone-500 py-4 text-center bg-white rounded-xl border border-dashed border-stone-300">
+          화면의 참새나 알을 클릭하거나 <b>생존 참새 도감</b>에서 선택하면<br>실시간 확대 모습과 상세 생태 정보를 집중 관찰할 수 있습니다.
+        </div>
+      </div>
+
+      <!-- 실시간 생태 로그 -->
+      <div class="flex-1 flex flex-col overflow-hidden p-3">
+        <div class="flex items-center justify-between mb-1.5">
+          <h2 class="text-xs font-black text-stone-500 uppercase tracking-wider">📜 실시간 생태 일지</h2>
+          <button onclick="sim.clearLogs()" class="text-[11px] text-stone-400 hover:text-stone-600">비우기</button>
+        </div>
+        <div id="event-log" class="flex-1 overflow-y-auto space-y-1.5 pr-1 text-xs">
+          <!-- 로그 항목이 여기에 동적으로 추가됨 -->
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 성격 도감 모달 -->
+  <div id="guide-modal" class="hidden fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl border border-stone-200 overflow-hidden">
+      <div class="px-5 py-3.5 bg-amber-50 border-b border-amber-200 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="text-xl">📖</span>
+          <h3 class="font-black text-base text-amber-950">참새 13가지 성격 및 생태 규칙 도감</h3>
+        </div>
+        <button onclick="sim.togglePersonalityGuide()" class="w-8 h-8 rounded-full bg-white hover:bg-amber-100 text-stone-600 font-bold flex items-center justify-center">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4 text-xs sm:text-sm">
+        <div class="bg-stone-100 p-3 rounded-xl space-y-1 text-stone-700">
+          <p class="font-bold text-stone-900">🌱 기본 생태 & 유전 규칙</p>
+          <p>• 가까이 지내면 <b>친밀도</b>가 오르며, 서로 <b>100 이상</b>이 되면 알을 낳고 <b>단짝</b>이 됩니다.</p>
+          <p>• 아기 참새는 <b>엄마 성격(20%)</b>, <b>아빠 성격(20%)</b>을 물려받으며, <b>사랑둥이</b>가 알을 품으면 최대 <b>5%</b> 확률로 사랑둥이가 됩니다.</p>
+          <p>• 계절(봄·여름·가을·겨울)과 낮/밤, 날씨에 따라 참새의 털 모양과 활동이 변하며, 겨울과 여름에는 감기 위험이 높아집니다.</p>
+        </div>
+        <div id="guide-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <!-- JS로 성격 카드 렌더링 -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 현재 생존 개체 실시간 도감 모달 -->
+  <div id="roster-modal" class="hidden fixed inset-0 bg-black/55 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col shadow-2xl border border-stone-200 overflow-hidden">
+      <!-- 모달 헤더 -->
+      <div class="px-5 py-3.5 bg-gradient-to-r from-amber-50 to-orange-50 border-b border-amber-200 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <span class="text-2xl">📋</span>
+          <div>
+            <h3 class="font-black text-base text-amber-950">현재 생존 참새 도감 (<span id="roster-total-count">0</span>마리)</h3>
+            <p class="text-[11px] text-amber-800/80">각 개체의 성격, 실시간 건강/행동 상태, 단짝 관계를 한눈에 확인하고 클릭해 집중 관찰하세요.</p>
+          </div>
+        </div>
+        <button onclick="sim.toggleLiveRoster()" class="w-8 h-8 rounded-full bg-white hover:bg-amber-100 text-stone-600 font-bold flex items-center justify-center shadow-xs border border-stone-200">✕</button>
+      </div>
+
+      <!-- 필터 & 요약 바 -->
+      <div class="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button onclick="sim.setRosterFilter('ALL')" id="filter-ALL" class="roster-filter-btn px-2.5 py-1 rounded-full font-bold bg-amber-500 text-white transition">전체</button>
+          <button onclick="sim.setRosterFilter('MATED')" id="filter-MATED" class="roster-filter-btn px-2.5 py-1 rounded-full font-bold bg-white text-stone-600 border border-stone-200 hover:bg-stone-100 transition">💞 단짝 있음</button>
+          <button onclick="sim.setRosterFilter('SINGLE')" id="filter-SINGLE" class="roster-filter-btn px-2.5 py-1 rounded-full font-bold bg-white text-stone-600 border border-stone-200 hover:bg-stone-100 transition">🕊️ 솔로</button>
+          <button onclick="sim.setRosterFilter('SICK')" id="filter-SICK" class="roster-filter-btn px-2.5 py-1 rounded-full font-bold bg-white text-stone-600 border border-stone-200 hover:bg-stone-100 transition">🤧 감기 걸림</button>
+          <button onclick="sim.setRosterFilter('HUNGRY')" id="filter-HUNGRY" class="roster-filter-btn px-2.5 py-1 rounded-full font-bold bg-white text-stone-600 border border-stone-200 hover:bg-stone-100 transition">🍙 배고픔 주의</button>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <span class="text-stone-400 font-bold">성격별:</span>
+          <select id="roster-personality-filter" onchange="sim.setRosterPersonalityFilter(this.value)" class="bg-white border border-stone-200 rounded-lg px-2 py-1 font-bold text-stone-700 focus:outline-none">
+            <option value="ALL">모든 성격</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 개체 카드 그리드 -->
+      <div id="roster-grid" class="p-4 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 bg-stone-100/60 flex-1">
+        <!-- JS에서 실시간 렌더링 -->
+      </div>
+    </div>
+  </div>
+
+<script>
+/**
+ * 참새 생태 시뮬레이션 (Sparrow Ecosystem Simulation)
+ * 모든 13가지 성격, 계절/날씨/낮밤 변화, 포식자, 감기, 친밀도/단짝/바람둥이, 세대 유전 구현
+ */
+
+// 1. 성격 정의 데이터 (13종)
+const PERSONALITIES = {
+  ENERGETIC: {
+    id: 'ENERGETIC', name: '활발', icon: '⚡', color: '#f59e0b', bg: '#fef3c7',
+    desc: '빠르게 움직이고 날아다니는 것을 자주 하며, 에너지(배고픔) 소모가 빠릅니다.'
+  },
+  GLUTTON: {
+    id: 'GLUTTON', name: '먹보', icon: '🍙', color: '#ea580c', bg: '#ffedd5',
+    desc: '배고픔 수치가 매우 빠르게 닳아 먹이를 자주 찾아다닙니다.'
+  },
+  FIGHTER: {
+    id: 'FIGHTER', name: '화돌이', icon: '🔥', color: '#dc2626', bg: '#fee2e2',
+    desc: '포식자가 습격하면 용감하게 반격해 80% 확률로 포식자를 쫓아냅니다.'
+  },
+  CARING: {
+    id: 'CARING', name: '배려심', icon: '💝', color: '#ec4899', bg: '#fce7f3',
+    desc: '자신보다 배고픈 근처 참새에게 먹이를 물어다 줍니다.'
+  },
+  FERTILE: {
+    id: 'FERTILE', name: '다산', icon: '🥚', color: '#16a34a', bg: '#dcfce7',
+    desc: '단짝과 알을 낳을 때 한 번에 알을 3개씩 낳습니다.'
+  },
+  COWARD: {
+    id: 'COWARD', name: '겁쟁이', icon: '💦', color: '#0284c7', bg: '#e0f2fe',
+    desc: '포식자를 누구보다 먼저 멀리서 감지하고 수풀 속으로 재빨리 숨습니다.'
+  },
+  FILIAL: {
+    id: 'FILIAL', name: '효도', icon: '🙇', color: '#7c3aed', bg: '#ede9fe',
+    desc: '자신보다 이른 세대(윗세대)의 참새에게 정성껏 먹이를 가져다 줍니다.'
+  },
+  AFFECTIONATE: {
+    id: 'AFFECTIONATE', name: '사랑둥이', icon: '🥰', color: '#e11d48', bg: '#ffe4e6',
+    desc: '둥지에 알이 있으면 따뜻하게 품어주며, 품은 알은 사랑둥이가 될 확률이 5%까지 오릅니다.'
+  },
+  CURIOUS: {
+    id: 'CURIOUS', name: '호기심', icon: '❓', color: '#0d9488', bg: '#ccfbf1',
+    desc: '물가나 새로 나타난 포식자 등 신기한 대상에게 가까이 다가가 구경합니다.'
+  },
+  FLIRT: {
+    id: 'FLIRT', name: '바람둥이', icon: '💋', color: '#c026d3', bg: '#fae8ff',
+    desc: '친밀도 70만 되어도 단짝이 되며, 남의 짝을 빼앗거나 기존 짝을 버립니다. 한 번 버린 짝과는 다시 단짝이 되지 않습니다.'
+  },
+  CHEF: {
+    id: 'CHEF', name: '요리사', icon: '👨‍🍳', color: '#d97706', bg: '#fef9c3',
+    desc: '1분(시뮬레이션 60초)마다 주변에 맛있는 음식을 풍성하게 만들어냅니다.'
+  },
+  DOCTOR: {
+    id: 'DOCTOR', name: '의사', icon: '🩺', color: '#2563eb', bg: '#dbeafe',
+    desc: '감기에 걸리지 않으며, 감기에 걸린 참새를 찾아가 정성껏 치료해 줍니다.'
+  },
+  FRAIL: {
+    id: 'FRAIL', name: '약골', icon: '🤧', color: '#64748b', bg: '#f1f5f9',
+    desc: '감기가 자연 발생하거나 다른 새로부터 옮을 확률이 2배 높습니다.'
+  }
+};
+
+const PERSONALITY_KEYS = Object.keys(PERSONALITIES);
+
+// 참새 이름 생성용 데이터
+const NAME_PREFIXES = ['뽀삐', '짹짹', '콩이', '보리', '참순', '참돌', '토리', '호두', '밤비', '몽실', '구름', '단풍', '초코', '모찌', '코코', '루비', '별이', '달이', '햇살', '바람', '노을', '새벽', '이슬', '방울', '도토리', '다람', '나비', '꽃잎', '솔방울', '감자'];
+
+// 계절 설정
+const SEASONS = {
+  spring: { name: '봄', icon: '🌸', skyTop: '#bae6fd', skyBot: '#f0fdf4', ground: '#86efac', groundDark: '#4ade80', treeLeaf: '#f9a8d4', treeLeafAlt: '#4ade80' },
+  summer: { name: '여름', icon: '🌿', skyTop: '#38bdf8', skyBot: '#e0f2fe', ground: '#4ade80', groundDark: '#16a34a', treeLeaf: '#15803d', treeLeafAlt: '#22c55e' },
+  autumn: { name: '가을', icon: '🍁', skyTop: '#fed7aa', skyBot: '#fef3c7', ground: '#eab308', groundDark: '#ca8a04', treeLeaf: '#ea580c', treeLeafAlt: '#dc2626' },
+  winter: { name: '겨울', icon: '❄️', skyTop: '#cbd5e1', skyBot: '#f1f5f9', ground: '#f8fafc', groundDark: '#cbd5e1', treeLeaf: '#e2e8f0', treeLeafAlt: '#94a3b8' }
+};
+
+const WEATHERS = {
+  clear: { name: '맑음', icon: '☀️' },
+  cloudy: { name: '흐림', icon: '☁️' },
+  rain: { name: '비', icon: '🌧️' },
+  snow: { name: '눈', icon: '🌨️' }
+};
+
+// 유틸리티 함수
+function randRange(min, max) { return Math.random() * (max - min) + min; }
+function randInt(min, max) { return Math.floor(randRange(min, max + 1)); }
+function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
+function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+/**
+ * 참새 클래스
+ */
+class Sparrow {
+  constructor(sim, options = {}) {
+    this.sim = sim;
+    this.id = sim.nextEntityId++;
+    this.name = options.name || this.generateName();
+    this.generation = options.generation || 1;
+    this.personality = options.personality || PERSONALITIES[PERSONALITY_KEYS[randInt(0, PERSONALITY_KEYS.length - 1)]];
+
+    // 위치 및 물리
+    this.x = options.x ?? randRange(80, sim.width - 80);
+    this.y = options.y ?? randRange(sim.groundY - 40, sim.height - 60);
+    this.vx = 0;
+    this.vy = 0;
+    this.facing = Math.random() < 0.5 ? 1 : -1;
+    this.isFlying = false;
+    this.wingPhase = randRange(0, Math.PI * 2);
+    this.hopPhase = 0;
+
+    // 상태 수치
+    this.age = options.age ?? 25; // 초 단위 (0~25: 아기, 25~220: 성체, 220+: 노년, 300+: 자연사 가능)
+    this.maxAge = randRange(290, 380);
+    this.hunger = options.hunger ?? randRange(75, 95); // 0 ~ 100 (0이면 아사)
+    this.hasCold = false;
+    this.coldTimer = 0;
+    this.coldDuration = 0;
+
+    // 사회성 & 짝
+    this.affinity = {}; // { otherId: number }
+    this.mateId = null;
+    this.exMateIds = new Set(); // 한 번 버렸거나 버림받은 짝 기록
+    this.parents = options.parents || null; // { momName, dadName }
+
+    // 특수 능력 타이머 & 상태
+    this.chefTimer = randRange(0, 20); // 요리사 60초 타이머
+    this.carryingFood = false; // 배려심, 효도 참새가 먹이를 물고 있는지
+    this.targetId = null;
+    this.actionState = 'IDLE'; // IDLE, FORAGE, DELIVER_FOOD, FLEE, HIDE, FIGHT, INCUBATE, HEAL, CURIOUS, SLEEP
+    this.bubble = null; // { text, timer }
+    this.isHidden = false;
+    this.matingCooldown = 0;
+  }
+
+  generateName() {
+    const base = NAME_PREFIXES[randInt(0, NAME_PREFIXES.length - 1)];
+    return `${base}${randInt(1, 99)}`;
+  }
+
+  getLifeStage() {
+    if (this.age < 25) return '아기';
+    if (this.age < 220) return '성체';
+    return '노년';
+  }
+
+  // 현재 행동 및 건강 상태를 사람이 읽기 쉬운 배지 정보로 반환
+  getStatusSummary() {
+    if (this.hasCold) {
+      return { label: '🤧 감기 투병 중', badgeClass: 'bg-sky-100 text-sky-800 border-sky-200' };
+    }
+    if (this.hunger < 25) {
+      return { label: '🚨 심각한 배고픔', badgeClass: 'bg-red-100 text-red-800 border-red-200' };
+    }
+    switch (this.actionState) {
+      case 'FIGHT':
+        return { label: '🔥 포식자 반격 중!', badgeClass: 'bg-rose-100 text-rose-800 border-rose-200' };
+      case 'FLEE':
+      case 'HIDE':
+        return { label: this.isHidden ? '🌿 수풀에 은신 중' : '💦 포식자 대피 중', badgeClass: 'bg-amber-100 text-amber-800 border-amber-200' };
+      case 'SLEEP':
+        return { label: '💤 밤잠 자는 중', badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200' };
+      case 'HEAL':
+        return { label: '🩺 환자 치료 중', badgeClass: 'bg-blue-100 text-blue-800 border-blue-200' };
+      case 'DELIVER_FOOD':
+        return { label: '💝 먹이 배달 중', badgeClass: 'bg-pink-100 text-pink-800 border-pink-200' };
+      case 'INCUBATE':
+        return { label: '🥰 알 따뜻하게 품는 중', badgeClass: 'bg-rose-100 text-rose-800 border-rose-200' };
+      case 'FORAGE':
+        return { label: '🌾 먹이 찾는 중', badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
+      case 'CURIOUS':
+        return { label: '❓ 호기심 관찰 중', badgeClass: 'bg-teal-100 text-teal-800 border-teal-200' };
+      default:
+        return this.isFlying
+          ? { label: '🕊️ 하늘 비행 중', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+          : { label: '✨ 평화롭게 활동 중', badgeClass: 'bg-stone-100 text-stone-700 border-stone-200' };
+    }
+  }
+
+  getScale() {
+    const stage = this.getLifeStage();
+    if (stage === '아기') return 0.68;
+    if (stage === '노년') return 0.95;
+    return 1.0;
+  }
+
+  setBubble(text, duration = 2.5) {
+    this.bubble = { text, timer: duration };
+  }
+
+  update(dt) {
+    const pId = this.personality.id;
+    const isNight = this.sim.isNight();
+
+    // 1. 나이 증가 및 노화 사망 판정
+    this.age += dt;
+    if (this.age > this.maxAge) {
+      if (Math.random() < 0.08 * dt) {
+        this.sim.killSparrow(this, `${this.generation}세대 ${this.name}(${this.personality.name})이(가) 노환으로 평화롭게 눈을 감았습니다. 🕊️`);
+        return;
+      }
+    }
+
+    if (this.matingCooldown > 0) this.matingCooldown -= dt;
+    if (this.bubble) {
+      this.bubble.timer -= dt;
+      if (this.bubble.timer <= 0) this.bubble = null;
+    }
+
+    // 2. 배고픔 소모 (활발: 1.4배, 먹보: 1.75배, 밤에 잘 때는 절반)
+    let hungerDrain = 0.65;
+    if (pId === 'ENERGETIC') hungerDrain *= 1.4;
+    if (pId === 'GLUTTON') hungerDrain *= 1.75;
+    if (isNight && this.actionState === 'SLEEP') hungerDrain *= 0.45;
+    this.hunger -= hungerDrain * dt;
+
+    if (this.hunger <= 0) {
+      this.sim.killSparrow(this, `${this.name}(${this.personality.name})이(가) 배고픔을 이기지 못하고 쓰러졌습니다... 🥀`);
+      return;
+    }
+
+    // 3. 요리사 능력: 1분(60초)마다 음식 다량 생성
+    if (pId === 'CHEF') {
+      this.chefTimer += dt;
+      if (this.chefTimer >= 60) {
+        this.chefTimer = 0;
+        this.cookFood();
+      }
+    }
+
+    // 4. 감기 시스템 (의사는 면역, 약골은 확률 2배, 겨울/여름 확률 상승)
+    this.updateColdSystem(dt);
+
+    // 5. 친밀도 및 단짝/번식/바람둥이 상호작용
+    if (this.getLifeStage() !== '아기') {
+      this.updateSocialSystem(dt);
+    }
+
+    // 6. 행동 AI 결정 및 이동
+    this.decideAndMove(dt, isNight);
+  }
+
+  cookFood() {
+    const count = randInt(5, 7);
+    for (let i = 0; i < count; i++) {
+      this.sim.spawnFood(
+        clamp(this.x + randRange(-45, 45), 40, this.sim.width - 40),
+        clamp(Math.max(this.y, this.sim.groundY + 5) + randRange(-15, 25), this.sim.groundY, this.sim.height - 25),
+        true
+      );
+    }
+    this.setBubble('👨‍🍳 특제 요리 완성!', 3.5);
+    this.sim.spawnParticles(this.x, this.y - 15, '✨', 6);
+    this.sim.addLog(`👨‍🍳 요리사 [${this.name}]이(가) 맛있는 먹이를 ${count}개 만들어냈습니다!`, 'text-amber-700');
+  }
+
+  updateColdSystem(dt) {
+    const pId = this.personality.id;
+    if (pId === 'DOCTOR') {
+      this.hasCold = false;
+      return;
+    }
+
+    const frailMult = (pId === 'FRAIL') ? 2.0 : 1.0;
+
+    if (!this.hasCold) {
+      // 자연 발생 확률 (겨울/여름에 증가, 비/눈 오면 추가 증가)
+      let baseChance = 0.0012;
+      if (this.sim.season === 'winter' || this.sim.season === 'summer') baseChance *= 2.8;
+      if (this.sim.weather === 'rain' || this.sim.weather === 'snow') baseChance *= 1.6;
+
+      if (Math.random() < baseChance * frailMult * dt) {
+        this.catchCold('계절 변화로 인해');
+      }
+    } else {
+      // 감기 진행 중
+      this.coldTimer += dt;
+      if (Math.random() < 0.15 * dt) {
+        this.sim.spawnParticles(this.x, this.y - 12, '💧', 1);
+      }
+
+      // 근처 참새에게 전염
+      for (const other of this.sim.sparrows) {
+        if (other.id === this.id || other.hasCold || other.personality.id === 'DOCTOR') continue;
+        const d = dist(this.x, this.y, other.x, other.y);
+        if (d < 48) {
+          const otherFrail = (other.personality.id === 'FRAIL') ? 2.0 : 1.0;
+          if (Math.random() < 0.045 * otherFrail * dt) {
+            other.catchCold(`${this.name}에게서`);
+          }
+        }
+      }
+
+      // 자연 치유 또는 합병증 사망
+      if (this.coldTimer >= this.coldDuration) {
+        this.hasCold = false;
+        this.coldTimer = 0;
+        this.setBubble('💪 감기 다 나았다!', 2.5);
+        this.sim.addLog(`🌿 [${this.name}]이(가) 감기를 이겨내고 건강을 되찾았습니다.`, 'text-emerald-600');
+      } else if (this.coldTimer > 12 && Math.random() < 0.0022 * frailMult * dt) {
+        this.sim.killSparrow(this, `🤧 [${this.name}](${this.personality.name})이(가) 지독한 감기를 이기지 못하고 세상을 떠났습니다...`);
+      }
+    }
+  }
+
+  catchCold(reason) {
+    if (this.hasCold || this.personality.id === 'DOCTOR') return;
+    this.hasCold = true;
+    this.coldTimer = 0;
+    this.coldDuration = randRange(22, 38);
+    this.isFlying = false;
+    this.setBubble('🤧 에취! 감기 걸렸어...', 3);
+    this.sim.addLog(`🤧 [${this.name}](${this.personality.name})이(가) ${reason} 감기에 걸렸습니다.`, 'text-sky-600');
+  }
+
+  updateSocialSystem(dt) {
+    const pId = this.personality.id;
+    const isFlirt = (pId === 'FLIRT');
+    const threshold = isFlirt ? 70 : 100;
+
+    for (const other of this.sim.sparrows) {
+      if (other.id === this.id || other.getLifeStage() === '아기') continue;
+
+      const d = dist(this.x, this.y, other.x, other.y);
+      if (d < 65) {
+        // 가까이 있으면 친밀도 상승
+        const gain = (isFlirt || other.personality.id === 'FLIRT') ? 4.2 : 2.8;
+        this.affinity[other.id] = Math.min(120, (this.affinity[other.id] || 0) + gain * dt);
+        other.affinity[this.id] = Math.min(120, (other.affinity[this.id] || 0) + gain * dt);
+
+        if (Math.random() < 0.06 * dt) {
+          this.sim.spawnParticles((this.x + other.x) / 2, Math.min(this.y, other.y) - 18, '💕', 1);
+        }
+
+        // 단짝 맺기 조건 확인
+        const myAff = this.affinity[other.id] || 0;
+        const theirAff = other.affinity[this.id] || 0;
+        const otherThreshold = (other.personality.id === 'FLIRT') ? 70 : 100;
+
+        // 한 번 버렸거나 버림받은 사이는 절대 다시 단짝 불가
+        if (this.exMateIds.has(other.id) || other.exMateIds.has(this.id)) continue;
+
+        if (myAff >= threshold && theirAff >= otherThreshold && this.mateId !== other.id) {
+          // 일반 참새는 이미 짝이 있으면 다른 짝을 만들지 않음 (바람둥이는 짝이 있어도 버리고 새로 만듦)
+          if (!isFlirt && this.mateId !== null) continue;
+          // 상대방이 이미 다른 짝이 있는 경우: 내가 바람둥이일 때만 남의 짝을 빼앗을 수 있음
+          if (other.mateId !== null && !isFlirt) continue;
+
+          // 기존 짝 파기 처리 (바람둥이 능력)
+          if (this.mateId !== null) {
+            this.breakUpWithCurrentMate(`${this.name}의 변심`);
+          }
+          if (other.mateId !== null) {
+            other.breakUpWithCurrentMate(`바람둥이 ${this.name}의 유혹`);
+          }
+
+          // 새로운 단짝 성사!
+          this.mateId = other.id;
+          other.mateId = this.id;
+          this.sim.spawnParticles((this.x + other.x) / 2, this.y - 22, '❤️', 5);
+          this.setBubble(`❤️ ${other.name}와 단짝!`, 3);
+          other.setBubble(`❤️ ${this.name}와 단짝!`, 3);
+
+          const stealMsg = isFlirt ? '💋 바람둥이 ' : '💞 ';
+          this.sim.addLog(`${stealMsg}[${this.name}]와 [${other.name}]이(가) 단짝이 되었습니다!`, 'text-pink-600');
+
+          // 알 낳기
+          this.layEggsWith(other);
+        } else if (this.mateId === other.id && this.matingCooldown <= 0 && myAff >= 100) {
+          // 기존 단짝끼리 쿨타임이 지나면 추가 산란
+          if (this.sim.eggs.length < 15 && this.sim.sparrows.length < 45) {
+            this.layEggsWith(other);
+          }
+        }
+      }
+    }
+  }
+
+  breakUpWithCurrentMate(reason) {
+    if (this.mateId === null) return;
+    const oldMate = this.sim.getSparrowById(this.mateId);
+    this.exMateIds.add(this.mateId);
+    if (oldMate) {
+      oldMate.exMateIds.add(this.id);
+      oldMate.mateId = null;
+      oldMate.affinity[this.id] = 0;
+      oldMate.setBubble('💔 배신당했어...', 3);
+      this.sim.addLog(`💔 [${this.name}]이(가) [${oldMate.name}]을(를) 버렸습니다! (${reason})`, 'text-purple-600');
+    }
+    this.affinity[this.mateId] = 0;
+    this.mateId = null;
+  }
+
+  layEggsWith(partner) {
+    this.matingCooldown = 45;
+    partner.matingCooldown = 45;
+
+    // 다산 성격이면 3개, 아니면 1개
+    const isFertile = (this.personality.id === 'FERTILE' || partner.personality.id === 'FERTILE');
+    const eggCount = isFertile ? 3 : 1;
+    const nextGen = Math.max(this.generation, partner.generation) + 1;
+
+    // 둥지 위치 근처에 알 배치
+    const nest = this.sim.nests[randInt(0, this.sim.nests.length - 1)];
+    for (let i = 0; i < eggCount; i++) {
+      this.sim.spawnEgg({
+        x: nest.x + randRange(-18, 18),
+        y: nest.y + randRange(-5, 5),
+        mom: this,
+        dad: partner,
+        generation: nextGen
+      });
+    }
+
+    if (isFertile) {
+      this.sim.addLog(`🥚✨ 다산 축복! [${this.name}]♥[${partner.name}] 부부가 알을 한 번에 3개 낳았습니다! (${nextGen}세대)`, 'text-green-600');
+    } else {
+      this.sim.addLog(`🥚 [${this.name}]♥[${partner.name}] 부부가 소중한 알을 낳았습니다. (${nextGen}세대)`, 'text-amber-600');
+    }
+  }
+
+  decideAndMove(dt, isNight) {
+    const pId = this.personality.id;
+    const predator = this.sim.predator;
+
+    // 기본 이동 속도 계산
+    let speed = 55;
+    if (pId === 'ENERGETIC') speed *= 1.45;
+    if (this.getLifeStage() === '아기') speed *= 0.75;
+    if (this.getLifeStage() === '노년') speed *= 0.8;
+    if (this.hasCold) speed *= 0.45; // 감기 걸리면 느려짐
+
+    // [우선순위 1] 포식자 출현 시 행동
+    if (predator) {
+      const dPred = dist(this.x, this.y, predator.x, predator.y);
+      // 겁쟁이는 감지 거리가 훨씬 넓음 (450px vs 240px)
+      const detectRange = (pId === 'COWARD') ? 480 : 240;
+
+      // 화돌이: 포식자에게 돌진해 반격 (80% 확률로 쫓아냄)
+      if (pId === 'FIGHTER' && !this.hasCold) {
+        this.actionState = 'FIGHT';
+        this.isFlying = true;
+        this.moveTowards(predator.x, predator.y, speed * 1.5, dt);
+        if (dPred < 32) {
+          if (Math.random() < 0.80) {
+            this.setBubble('🔥 썩 물러가라!!', 3);
+            this.sim.spawnParticles(predator.x, predator.y, '💥', 8);
+            this.sim.addLog(`🔥 용감한 화돌이 [${this.name}]이(가) 포식자를 멋지게 쫓아냈습니다! (80% 성공)`, 'text-red-600');
+            this.sim.removePredator();
+          } else {
+            this.setBubble('💦 앗, 반격 실패!', 2);
+            this.sim.addLog(`💥 화돌이 [${this.name}]이(가) 반격했으나 포식자가 물러나지 않았습니다!`, 'text-orange-600');
+            // 실패 시 잠시 뒤로 튕겨남
+            this.x += (this.x < predator.x ? -50 : 50);
+          }
+        }
+        return;
+      }
+
+      // 호기심: 포식자에게 궁금해서 다가감 (!)
+      if (pId === 'CURIOUS' && dPred < 320 && dPred > 65) {
+        this.actionState = 'CURIOUS';
+        if (Math.random() < 0.04) this.setBubble('❓ 저 큰 새는 뭐지?', 2);
+        this.moveTowards(predator.x, predator.y, speed * 0.8, dt);
+        return;
+      }
+
+      // 겁쟁이 및 일반 참새: 수풀로 대피
+      if (dPred < detectRange) {
+        this.actionState = 'FLEE';
+        if (!this.isHidden && Math.random() < 0.05) {
+          this.setBubble(pId === 'COWARD' ? '😱 히이익! 포식자다!' : '❗ 도망쳐!', 2);
+        }
+        const nearestBush = this.sim.getNearestBush(this.x, this.y);
+        const dBush = dist(this.x, this.y, nearestBush.x, nearestBush.y);
+        if (dBush < 22) {
+          this.isHidden = true;
+          this.isFlying = false;
+          this.vx = 0;
+          this.vy = 0;
+        } else {
+          this.isHidden = false;
+          if (!this.hasCold) this.isFlying = true;
+          this.moveTowards(nearestBush.x, nearestBush.y, speed * 1.35, dt);
+        }
+        return;
+      }
+    } else {
+      this.isHidden = false;
+    }
+
+    // [우선순위 2] 밤 시간 수면 (매우 배고프거나 의사/화돌이 특수 상황 제외)
+    if (isNight && this.hunger > 30 && pId !== 'DOCTOR') {
+      this.actionState = 'SLEEP';
+      this.isFlying = false;
+      this.vx = 0;
+      this.vy = 0;
+      if (Math.random() < 0.015 * dt) {
+        this.sim.spawnParticles(this.x, this.y - 16, '💤', 1);
+      }
+      return;
+    }
+
+    // [우선순위 3] 의사: 감기 걸린 참새 찾아가 치료
+    if (pId === 'DOCTOR') {
+      const patient = this.sim.findNearestSickSparrow(this);
+      if (patient) {
+        this.actionState = 'HEAL';
+        if (!this.hasCold) this.isFlying = true;
+        this.moveTowards(patient.x, patient.y, speed * 1.15, dt);
+        if (dist(this.x, this.y, patient.x, patient.y) < 24) {
+          patient.hasCold = false;
+          patient.coldTimer = 0;
+          this.setBubble('🩺 치료 완료!', 2.5);
+          patient.setBubble('✨ 고마워 의사선생님!', 2.5);
+          this.sim.spawnParticles(patient.x, patient.y - 15, '💚', 5);
+          this.sim.addLog(`🩺 의사 [${this.name}]이(가) [${patient.name}]의 감기를 치료했습니다!`, 'text-blue-600');
+        }
+        return;
+      }
+    }
+
+    // [우선순위 4] 자신이 배고플 때 먹이 찾기
+    const hungryThreshold = (pId === 'GLUTTON') ? 82 : 62;
+    if (this.hunger < hungryThreshold && !this.carryingFood) {
+      const food = this.sim.findNearestFood(this.x, this.y);
+      if (food) {
+        this.actionState = 'FORAGE';
+        this.moveTowards(food.x, food.y, speed * 1.1, dt);
+        if (dist(this.x, this.y, food.x, food.y) < 18) {
+          this.sim.consumeFood(food);
+          this.hunger = Math.min(100, this.hunger + 34);
+          this.sim.spawnParticles(this.x, this.y - 12, '😋', 1);
+        }
+        return;
+      }
+    }
+
+    // [우선순위 5] 배려심 & 효도: 다른 새에게 먹이 물어다 주기
+    if ((pId === 'CARING' || pId === 'FILIAL') && this.hunger >= 55) {
+      const recipient = (pId === 'CARING')
+        ? this.sim.findHungrierSparrow(this)
+        : this.sim.findOlderGenSparrow(this);
+
+      if (recipient) {
+        if (!this.carryingFood) {
+          const food = this.sim.findNearestFood(this.x, this.y);
+          if (food) {
+            this.actionState = 'DELIVER_FOOD';
+            this.moveTowards(food.x, food.y, speed, dt);
+            if (dist(this.x, this.y, food.x, food.y) < 18) {
+              this.sim.consumeFood(food);
+              this.carryingFood = true;
+              this.setBubble(pId === 'CARING' ? '💝 먹이 배달!' : '🙇 어르신 드세요!', 2.5);
+            }
+            return;
+          }
+        } else {
+          this.actionState = 'DELIVER_FOOD';
+          this.moveTowards(recipient.x, recipient.y, speed * 1.1, dt);
+          if (dist(this.x, this.y, recipient.x, recipient.y) < 22) {
+            this.carryingFood = false;
+            recipient.hunger = Math.min(100, recipient.hunger + 35);
+            recipient.affinity[this.id] = Math.min(120, (recipient.affinity[this.id] || 0) + 15);
+            this.sim.spawnParticles(recipient.x, recipient.y - 15, '💖', 3);
+            recipient.setBubble('🥰 고마워!', 2);
+            const tag = pId === 'CARING' ? '💝 배려심' : `🙇 효도(${this.generation}세대→${recipient.generation}세대)`;
+            this.sim.addLog(`${tag} [${this.name}]이(가) [${recipient.name}]에게 먹이를 물어다 주었습니다!`, 'text-pink-600');
+          }
+          return;
+        }
+      }
+    }
+
+    // [우선순위 6] 사랑둥이: 알 품기 (부화 속도 증가 + 사랑둥이 확률 최대 5%)
+    if (pId === 'AFFECTIONATE' && this.sim.eggs.length > 0) {
+      const egg = this.sim.eggs[0];
+      this.actionState = 'INCUBATE';
+      this.moveTowards(egg.x, egg.y, speed, dt);
+      if (dist(this.x, this.y, egg.x, egg.y) < 20) {
+        this.isFlying = false;
+        egg.incubatedByAffectionate = true;
+        egg.hatchProgress += dt * 1.5; // 부화 촉진
+        if (Math.random() < 0.08 * dt) {
+          this.sim.spawnParticles(egg.x, egg.y - 10, '💗', 1);
+          this.setBubble('🥰 따뜻하게 품어줄게~', 2);
+        }
+        return;
+      }
+    }
+
+    // [우선순위 7] 호기심: 연못(물가) 구경하기
+    if (pId === 'CURIOUS' && Math.random() < 0.015 * dt) {
+      this.actionState = 'CURIOUS';
+      this.targetPos = {
+        x: this.sim.pond.x + randRange(-45, 45),
+        y: this.sim.pond.y + randRange(-20, 15)
+      };
+      this.setBubble('❓ 물속에 뭐가 있지?', 2.5);
+    }
+
+    // [기본 행동] 자유 배회 및 비행
+    this.actionState = 'IDLE';
+    if (!this.targetPos || dist(this.x, this.y, this.targetPos.x, this.targetPos.y) < 15 || Math.random() < 0.01 * dt) {
+      // 활발 성격은 공중으로 자주 날아오름, 감기 걸리면 날기 어려움
+      const canFly = !this.hasCold && this.getLifeStage() !== '아기';
+      const flyChance = (pId === 'ENERGETIC') ? 0.65 : 0.25;
+
+      if (canFly && Math.random() < flyChance) {
+        this.isFlying = true;
+        this.targetPos = {
+          x: randRange(60, this.sim.width - 60),
+          y: randRange(90, this.sim.groundY - 15)
+        };
+      } else {
+        this.isFlying = false;
+        this.targetPos = {
+          x: randRange(60, this.sim.width - 60),
+          y: randRange(this.sim.groundY + 5, this.sim.height - 45)
+        };
+      }
+    }
+
+    this.moveTowards(this.targetPos.x, this.targetPos.y, speed * 0.7, dt);
+  }
+
+  moveTowards(tx, ty, speed, dt) {
+    const dx = tx - this.x;
+    const dy = ty - this.y;
+    const d = Math.hypot(dx, dy);
+    if (d > 1) {
+      this.vx = (dx / d) * speed;
+      this.vy = (dy / d) * speed;
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      if (Math.abs(dx) > 2) this.facing = dx > 0 ? 1 : -1;
+
+      if (this.isFlying) {
+        this.wingPhase += dt * 22;
+      } else {
+        this.hopPhase += dt * 14;
+      }
+    }
+    this.x = clamp(this.x, 30, this.sim.width - 30);
+    this.y = clamp(this.y, 70, this.sim.height - 30);
+  }
+
+  draw(ctx) {
+    if (this.isHidden) return; // 수풀에 숨은 상태
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+
+    // 지상 보행 시 깡충깡충 점프 효과
+    const hopY = (!this.isFlying && this.actionState !== 'SLEEP' && Math.hypot(this.vx, this.vy) > 5)
+      ? -Math.abs(Math.sin(this.hopPhase)) * 5
+      : 0;
+    const scale = this.getScale();
+    ctx.translate(0, hopY);
+    ctx.scale(scale, scale);
+
+    // 선택된 개체 하이라이트 링 및 포커스 스포트라이트
+    if (this.sim.selectedEntity && this.sim.selectedEntity.id === this.id) {
+      const pulse = 23 + Math.sin(performance.now() * 0.008) * 3;
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
+      ctx.beginPath();
+      ctx.arc(0, 0, pulse + 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      ctx.arc(0, 0, pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 머리 위 선택 화살표 마커
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.moveTo(0, -33);
+      ctx.lineTo(-5, -40);
+      ctx.lineTo(5, -40);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 방향 반전 (참새 본체 그리기)
+    ctx.save();
+    ctx.scale(this.facing, 1);
+
+    // 계절 및 밤/낮에 따른 털 색깔 및 두께 변화
+    const isWinter = (this.sim.season === 'winter');
+    const isSummer = (this.sim.season === 'summer');
+    const isRain = (this.sim.weather === 'rain');
+
+    // 겨울에는 털을 부풀려 통통해짐 ("뱁새/겨울참새" 모드)
+    const bodyRx = isWinter ? 14.5 : (isSummer ? 11.5 : 12.5);
+    const bodyRy = isWinter ? 12.5 : (isSummer ? 9.5 : 10.5);
+
+    // 몸통 색상 (겨울엔 밝고 보송보송, 여름엔 짙고 날렵, 비 맞으면 약간 어두워짐)
+    let bellyColor = isWinter ? '#fafaf9' : (isSummer ? '#e7e5e4' : '#f5f5f4');
+    let backColor = isWinter ? '#b45309' : (isSummer ? '#78350f' : '#92400e');
+    if (isRain) {
+      bellyColor = '#d6d3d1';
+      backColor = '#57534e';
+    }
+    if (this.getLifeStage() === '아기') {
+      bellyColor = '#fef3c7';
+      backColor = '#d97706';
+    }
+
+    // 다리
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-3, 8); ctx.lineTo(-4, 13);
+    ctx.moveTo(3, 8); ctx.lineTo(4, 13);
+    ctx.stroke();
+
+    // 꼬리 깃털
+    ctx.fillStyle = backColor;
+    ctx.beginPath();
+    ctx.moveTo(-10, 0);
+    ctx.lineTo(-20, -6);
+    ctx.lineTo(-18, 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // 몸통 (배)
+    ctx.fillStyle = bellyColor;
+    ctx.beginPath();
+    ctx.ellipse(0, 1, bodyRx, bodyRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 등 & 머리 윗부분 갈색 털
+    ctx.fillStyle = backColor;
+    ctx.beginPath();
+    ctx.arc(2, -3, bodyRy * 0.95, Math.PI * 0.95, Math.PI * 2.05);
+    ctx.fill();
+
+    // 참새 특유의 검은 턱받이 & 볼 점
+    ctx.fillStyle = '#1c1917';
+    ctx.beginPath();
+    ctx.arc(8, 1, 3, 0, Math.PI * 2); // 턱
+    ctx.fill();
+
+    // 흰 볼 & 검은 반점
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(6, -3, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1c1917';
+    ctx.beginPath();
+    ctx.arc(6.5, -2.5, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 겨울 목도리 / 여름 밀짚 포인트 (계절 디테일)
+    if (isWinter) {
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(2, 3);
+      ctx.quadraticCurveTo(7, 5, 11, 2);
+      ctx.stroke();
+    }
+
+    // 날개 (비행 시 펄럭임)
+    ctx.fillStyle = '#78350f';
+    ctx.save();
+    ctx.translate(-2, 0);
+    const wingAngle = this.isFlying ? Math.sin(this.wingPhase) * 0.75 : 0.15;
+    ctx.rotate(wingAngle);
+    ctx.beginPath();
+    ctx.ellipse(-2, 1, 8, 4.5, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 부리
+    ctx.fillStyle = this.getLifeStage() === '아기' ? '#facc15' : '#44403c';
+    ctx.beginPath();
+    ctx.moveTo(11, -3);
+    ctx.lineTo(17, -1.5);
+    ctx.lineTo(11, 0.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // 눈 (수면 시 감은 눈, 감기 시 처진 눈)
+    if (this.actionState === 'SLEEP') {
+      ctx.strokeStyle = '#1c1917';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(8.5, -4.5, 2, 0.1 * Math.PI, 0.9 * Math.PI);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#000000';
+      ctx.beginPath();
+      ctx.arc(8.8, -4.5, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(9.3, -5, 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore(); // 방향 반전 해제
+
+    // 물고 있는 먹이 표시 (배려심/효도)
+    if (this.carryingFood) {
+      ctx.font = '12px sans-serif';
+      ctx.fillText('🌾', this.facing * 12 - 6, 3);
+    }
+
+    // 이름표 & 성격 배지 (머리 위)
+    const badgeText = `${this.personality.icon}${this.name}`;
+    ctx.font = 'bold 10px "Noto Sans KR", sans-serif';
+    const textW = ctx.measureText(badgeText).width;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+    ctx.beginPath();
+    ctx.roundRect(-textW / 2 - 4, -27, textW + 8, 14, 6);
+    ctx.fill();
+
+    ctx.fillStyle = this.hasCold ? '#0284c7' : '#1c1917';
+    ctx.textAlign = 'center';
+    ctx.fillText(badgeText, 0, -17);
+
+    // 말풍선 표시
+    if (this.bubble) {
+      ctx.font = 'bold 10px "Noto Sans KR", sans-serif';
+      const bw = ctx.measureText(this.bubble.text).width + 10;
+      ctx.fillStyle = 'rgba(28, 25, 23, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(-bw / 2, -45, bw, 16, 8);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(this.bubble.text, 0, -34);
+    }
+
+    ctx.restore();
+  }
+}
+
+/**
+ * 알 (Egg) 클래스
+ */
+class Egg {
+  constructor(sim, options) {
+    this.sim = sim;
+    this.id = sim.nextEntityId++;
+    this.x = options.x;
+    this.y = options.y;
+    this.mom = options.mom;
+    this.dad = options.dad;
+    this.generation = options.generation || 2;
+    this.hatchProgress = 0;
+    this.hatchDuration = 22; // 22초 후 부화
+    this.incubatedByAffectionate = false; // 사랑둥이가 품었는지 여부
+  }
+
+  update(dt) {
+    this.hatchProgress += dt;
+    if (this.hatchProgress >= this.hatchDuration) {
+      this.hatch();
+    }
+  }
+
+  hatch() {
+    // 성격 유전 계산: 엄마 20%, 아빠 20%, 사랑둥이 품음 5%, 나머지 랜덤
+    const roll = Math.random();
+    let inheritedPersonality = null;
+
+    if (roll < 0.20 && this.mom) {
+      inheritedPersonality = this.mom.personality;
+    } else if (roll < 0.40 && this.dad) {
+      inheritedPersonality = this.dad.personality;
+    } else if (this.incubatedByAffectionate && roll < 0.45) {
+      inheritedPersonality = PERSONALITIES.AFFECTIONATE;
+    } else {
+      const randKey = PERSONALITY_KEYS[randInt(0, PERSONALITY_KEYS.length - 1)];
+      inheritedPersonality = PERSONALITIES[randKey];
+    }
+
+    const baby = new Sparrow(this.sim, {
+      x: this.x,
+      y: this.y,
+      age: 0,
+      generation: this.generation,
+      personality: inheritedPersonality,
+      parents: {
+        momName: this.mom ? this.mom.name : '알 수 없음',
+        dadName: this.dad ? this.dad.name : '알 수 없음'
+      }
+    });
+
+    this.sim.sparrows.push(baby);
+    this.sim.eggs = this.sim.eggs.filter(e => e.id !== this.id);
+    this.sim.spawnParticles(this.x, this.y - 10, '🐣', 5);
+    baby.setBubble(`🐣 삐약! (${baby.personality.name})`, 3.5);
+
+    const loveNote = (this.incubatedByAffectionate && inheritedPersonality.id === 'AFFECTIONATE')
+      ? ' (사랑둥이의 보살핌 영향!)' : '';
+    this.sim.addLog(`🐣 ${this.generation}세대 아기 참새 [${baby.name}](${baby.personality.icon}${baby.personality.name})이(가) 부화했습니다!${loveNote}`, 'text-amber-600');
+  }
+
+  draw(ctx) {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+
+    // 부화 임박 시 흔들림
+    const wobble = (this.hatchProgress > this.hatchDuration * 0.7)
+      ? Math.sin(performance.now() * 0.03) * 0.18
+      : 0;
+    ctx.rotate(wobble);
+
+    if (this.sim.selectedEntity && this.sim.selectedEntity.id === this.id) {
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 14, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 알 본체
+    ctx.fillStyle = this.incubatedByAffectionate ? '#ffe4e6' : '#fef3c7';
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 7, 9.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 알 무늬 점
+    ctx.fillStyle = '#b45309';
+    ctx.beginPath();
+    ctx.arc(-2, -2, 1.2, 0, Math.PI * 2);
+    ctx.arc(2.5, 1.5, 1.4, 0, Math.PI * 2);
+    ctx.arc(-1, 3.5, 1, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
+/**
+ * 포식자 (매/새매) 클래스
+ */
+class Predator {
+  constructor(sim) {
+    this.sim = sim;
+    this.x = Math.random() < 0.5 ? -40 : sim.width + 40;
+    this.y = randRange(70, 150);
+    this.duration = 16; // 16초간 습격
+    this.timer = 0;
+    this.targetSparrow = null;
+    this.wingPhase = 0;
+  }
+
+  update(dt) {
+    this.timer += dt;
+    this.wingPhase += dt * 15;
+
+    if (this.timer >= this.duration) {
+      this.sim.addLog('🦅 포식자가 사냥을 마치고 하늘 멀리 사라졌습니다.', 'text-stone-500');
+      this.sim.removePredator();
+      return;
+    }
+
+    // 숨지 않은 참새 중 가장 가까운 대상 추적
+    if (!this.targetSparrow || this.targetSparrow.isHidden || !this.sim.sparrows.includes(this.targetSparrow)) {
+      let minDist = Infinity;
+      let candidate = null;
+      for (const s of this.sim.sparrows) {
+        if (s.isHidden) continue;
+        const d = dist(this.x, this.y, s.x, s.y);
+        if (d < minDist) {
+          minDist = d;
+          candidate = s;
+        }
+      }
+      this.targetSparrow = candidate;
+    }
+
+    if (this.targetSparrow) {
+      const dx = this.targetSparrow.x - this.x;
+      const dy = this.targetSparrow.y - this.y;
+      const d = Math.hypot(dx, dy);
+      const speed = 92;
+
+      if (d > 1) {
+        this.x += (dx / d) * speed * dt;
+        this.y += (dy / d) * speed * dt;
+      }
+
+      // 포획 판정
+      if (d < 20) {
+        const victim = this.targetSparrow;
+        this.sim.spawnParticles(victim.x, victim.y, '💨', 8);
+        this.sim.killSparrow(victim, `🦅 비극! [${victim.name}](${victim.personality.name})이(가) 포식자에게 잡혀 사라졌습니다...`);
+        this.targetSparrow = null;
+        // 한 마리 잡으면 배불러서 떠남
+        this.sim.removePredator();
+      }
+    } else {
+      // 모든 참새가 숨었을 때는 상공을 선회
+      this.x += Math.cos(this.timer * 1.5) * 90 * dt;
+      this.y = 110 + Math.sin(this.timer * 2) * 25;
+    }
+  }
+
+  draw(ctx) {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+
+    // 위협 반경 오라
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.08)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 55, 0, Math.PI * 2);
+    ctx.fill();
+
+    const flap = Math.sin(this.wingPhase) * 14;
+
+    // 매 날개
+    ctx.fillStyle = '#451a03';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-22, -18 + flap, -38, -4 + flap);
+    ctx.lineTo(-14, 8);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(22, -18 + flap, 38, -4 + flap);
+    ctx.lineTo(14, 8);
+    ctx.closePath();
+    ctx.fill();
+
+    // 몸통
+    ctx.fillStyle = '#78350f';
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 10, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 날카로운 눈 & 부리
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(-4, -6, 2.2, 0, Math.PI * 2);
+    ctx.arc(4, -6, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.moveTo(-3, -2); ctx.lineTo(3, -2); ctx.lineTo(0, 5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
+/**
+ * 메인 시뮬레이션 엔진
+ */
+class SparrowSimulation {
+  constructor() {
+    this.canvas = document.getElementById('simCanvas');
+    this.ctx = this.canvas.getContext('2d');
+    this.container = document.getElementById('canvas-container');
+
+    this.width = 1000;
+    this.height = 600;
+    this.groundY = 380;
+
+    this.paused = false;
+    this.speed = 1;
+    this.nextEntityId = 1;
+
+    // 시간, 계절, 날씨
+    this.day = 1;
+    this.timeOfDay = 0.35; // 0.0 ~ 1.0 (0.25~0.75: 낮, 나머지: 밤)
+    this.dayLength = 90; // 1일 = 90초
+    this.season = 'spring';
+    this.weather = 'clear';
+    this.weatherTimer = 0;
+
+    // 생태계 엔티티
+    this.sparrows = [];
+    this.eggs = [];
+    this.foods = [];
+    this.particles = [];
+    this.weatherParticles = [];
+    this.predator = null;
+    this.predatorCooldown = 25;
+
+    // 지형 요소
+    this.trees = [];
+    this.bushes = [];
+    this.nests = [];
+    this.pond = { x: 750, y: 490, rx: 95, ry: 36 };
+
+    this.selectedEntity = null;
+    this.followSelected = false;
+    this.camera = { x: 0, y: 0, zoom: 1 };
+    this.rosterFilter = 'ALL';
+    this.rosterPersonalityFilter = 'ALL';
+    this.logs = [];
+
+    this.initUI();
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    this.canvas.addEventListener('click', (e) => this.handleCanvasClick(e));
+
+    this.initEcosystem();
+    this.lastTimestamp = performance.now();
+    requestAnimationFrame((t) => this.loop(t));
+  }
+
+  initUI() {
+    // 성격 선택 드롭다운, 생존 도감 필터, 성격 도감 채우기
+    const select = document.getElementById('spawn-personality');
+    const rosterFilterSelect = document.getElementById('roster-personality-filter');
+    const guideGrid = document.getElementById('guide-grid');
+
+    PERSONALITY_KEYS.forEach(key => {
+      const p = PERSONALITIES[key];
+      const opt = document.createElement('option');
+      opt.value = key;
+      opt.textContent = `${p.icon} ${p.name}`;
+      select.appendChild(opt);
+
+      const filterOpt = document.createElement('option');
+      filterOpt.value = key;
+      filterOpt.textContent = `${p.icon} ${p.name}`;
+      rosterFilterSelect.appendChild(filterOpt);
+
+      const card = document.createElement('div');
+      card.className = 'p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-start gap-2.5';
+      card.innerHTML = `
+        <span class="text-2xl shrink-0">${p.icon}</span>
+        <div>
+          <div class="font-bold text-stone-900">${p.name}</div>
+          <div class="text-xs text-stone-600 mt-0.5 leading-relaxed">${p.desc}</div>
+        </div>
+      `;
+      guideGrid.appendChild(card);
+    });
+
+    this.setSeason('spring');
+    this.setWeather('clear');
+  }
+
+  resize() {
+    const rect = this.container.getBoundingClientRect();
+    this.width = rect.width;
+    this.height = rect.height;
+    this.canvas.width = this.width;
+    this.canvas.height = this.height;
+    this.groundY = Math.max(200, this.height * 0.56);
+
+    this.layoutScenery();
+  }
+
+  layoutScenery() {
+    this.trees = [
+      { x: this.width * 0.16, y: this.groundY + 10, scale: 1.15 },
+      { x: this.width * 0.52, y: this.groundY + 5, scale: 0.95 },
+      { x: this.width * 0.84, y: this.groundY + 12, scale: 1.2 }
+    ];
+
+    this.bushes = [
+      { x: this.width * 0.12, y: this.groundY + 75 },
+      { x: this.width * 0.42, y: this.groundY + 110 },
+      { x: this.width * 0.68, y: this.groundY + 55 },
+      { x: this.width * 0.88, y: this.groundY + 95 }
+    ];
+
+    this.nests = [
+      { x: this.width * 0.25, y: this.groundY + 35 },
+      { x: this.width * 0.58, y: this.groundY + 32 }
+    ];
+
+    this.pond = {
+      x: this.width * 0.76,
+      y: Math.min(this.height - 55, this.groundY + 135),
+      rx: Math.min(100, this.width * 0.13),
+      ry: 34
+    };
+  }
+
+  initEcosystem() {
+    // 13가지 성격이 고루 섞이도록 초기 참새 14마리 생성
+    PERSONALITY_KEYS.forEach((key, idx) => {
+      this.sparrows.push(new Sparrow(this, {
+        personality: PERSONALITIES[key],
+        age: randRange(30, 80)
+      }));
+    });
+    // 추가 1마리
+    this.sparrows.push(new Sparrow(this, { personality: PERSONALITIES.AFFECTIONATE, age: 40 }));
+
+    this.dropFoodBurst(22);
+    this.addLog('🌱 참새 마을에 13가지 성격을 가진 15마리의 참새들이 모였습니다!', 'text-emerald-700 font-bold');
+  }
+
+  isNight() {
+    return this.timeOfDay < 0.23 || this.timeOfDay > 0.77;
+  }
+
+  setSeason(seasonKey) {
+    this.season = seasonKey;
+    document.querySelectorAll('.season-btn').forEach(btn => {
+      btn.classList.remove('bg-amber-500', 'text-white');
+      btn.classList.add('text-stone-600');
+    });
+    const active = document.getElementById(`btn-season-${seasonKey}`);
+    if (active) {
+      active.classList.add('bg-amber-500', 'text-white');
+      active.classList.remove('text-stone-600');
+    }
+    this.addLog(`${SEASONS[seasonKey].icon} 계절이 [${SEASONS[seasonKey].name}]으로 바뀌었습니다.`, 'text-stone-700');
+  }
+
+  setWeather(weatherKey) {
+    this.weather = weatherKey;
+    document.querySelectorAll('.weather-btn').forEach(btn => {
+      btn.classList.remove('bg-sky-600', 'text-white');
+      btn.classList.add('text-stone-600');
+    });
+    const active = document.getElementById(`btn-weather-${weatherKey}`);
+    if (active) {
+      active.classList.add('bg-sky-600', 'text-white');
+      active.classList.remove('text-stone-600');
+    }
+    this.weatherParticles = [];
+    this.addLog(`${WEATHERS[weatherKey].icon} 날씨가 [${WEATHERS[weatherKey].name}] 상태가 되었습니다.`, 'text-sky-700');
+  }
+
+  toggleDayNight() {
+    this.timeOfDay = this.isNight() ? 0.45 : 0.88;
+    this.addLog(this.isNight() ? '🌙 밤이 찾아왔습니다. 참새들이 잠자리에 듭니다.' : '☀️ 아침 해가 떠올랐습니다!', 'text-indigo-600');
+  }
+
+  togglePause() {
+    this.paused = !this.paused;
+    const btn = document.getElementById('btn-pause');
+    btn.textContent = this.paused ? '▶️ 재개' : '⏸️ 일시정지';
+  }
+
+  setSpeed(mult) {
+    this.speed = mult;
+    this.paused = false;
+    document.getElementById('btn-pause').textContent = '⏸️ 일시정지';
+    document.querySelectorAll('.speed-btn').forEach(btn => {
+      btn.classList.remove('bg-amber-500', 'text-stone-900');
+    });
+    document.getElementById(`btn-speed-${mult}`).classList.add('bg-amber-500', 'text-stone-900');
+  }
+
+  spawnSparrowFromUI() {
+    const val = document.getElementById('spawn-personality').value;
+    const personality = (val === 'RANDOM')
+      ? PERSONALITIES[PERSONALITY_KEYS[randInt(0, PERSONALITY_KEYS.length - 1)]]
+      : PERSONALITIES[val];
+
+    const s = new Sparrow(this, { personality, age: 30 });
+    this.sparrows.push(s);
+    this.spawnParticles(s.x, s.y - 10, '✨', 5);
+    this.addLog(`🐦 새로운 참새 [${s.name}](${s.personality.icon}${s.personality.name})이(가) 마을에 찾아왔습니다!`, 'text-amber-700');
+  }
+
+  spawnFood(x, y, isCooked = false) {
+    if (this.foods.length > 80) return;
+    this.foods.push({
+      id: this.nextEntityId++,
+      x: x ?? randRange(40, this.width - 40),
+      y: y ?? randRange(this.groundY + 10, this.height - 30),
+      isCooked
+    });
+  }
+
+  dropFoodBurst(count = 10) {
+    for (let i = 0; i < count; i++) {
+      this.spawnFood();
+    }
+    this.addLog(`🌾 땅에 맛있는 먹이 ${count}개가 떨어졌습니다.`, 'text-emerald-700');
+  }
+
+  consumeFood(food) {
+    this.foods = this.foods.filter(f => f.id !== food.id);
+  }
+
+  spawnEgg(options) {
+    this.eggs.push(new Egg(this, options));
+  }
+
+  spawnPredator() {
+    if (this.predator) return;
+    this.predator = new Predator(this);
+    document.getElementById('predator-alert').classList.remove('hidden');
+    this.addLog('🚨 경고! 하늘에서 사나운 포식자(매)가 나타났습니다!', 'text-red-600 font-bold');
+  }
+
+  removePredator() {
+    this.predator = null;
+    this.predatorCooldown = randRange(35, 65);
+    document.getElementById('predator-alert').classList.add('hidden');
+  }
+
+  killSparrow(sparrow, logMsg) {
+    // 짝이 있었다면 짝 해제
+    if (sparrow.mateId !== null) {
+      const mate = this.getSparrowById(sparrow.mateId);
+      if (mate) {
+        mate.mateId = null;
+        mate.setBubble('😭 내 단짝이...', 3);
+      }
+    }
+    this.sparrows = this.sparrows.filter(s => s.id !== sparrow.id);
+    if (this.selectedEntity && this.selectedEntity.id === sparrow.id) {
+      this.clearSelection();
+    }
+    this.addLog(logMsg, 'text-stone-600');
+  }
+
+  getSparrowById(id) {
+    return this.sparrows.find(s => s.id === id) || null;
+  }
+
+  getNearestBush(x, y) {
+    let best = this.bushes[0];
+    let minD = Infinity;
+    for (const b of this.bushes) {
+      const d = dist(x, y, b.x, b.y);
+      if (d < minD) { minD = d; best = b; }
+    }
+    return best;
+  }
+
+  findNearestFood(x, y) {
+    let best = null;
+    let minD = Infinity;
+    for (const f of this.foods) {
+      const d = dist(x, y, f.x, f.y);
+      if (d < minD) { minD = d; best = f; }
+    }
+    return best;
+  }
+
+  findNearestSickSparrow(doctor) {
+    let best = null;
+    let minD = Infinity;
+    for (const s of this.sparrows) {
+      if (s.id === doctor.id || !s.hasCold) continue;
+      const d = dist(doctor.x, doctor.y, s.x, s.y);
+      if (d < minD) { minD = d; best = s; }
+    }
+    return best;
+  }
+
+  findHungrierSparrow(caringSparrow) {
+    let best = null;
+    let lowestHunger = caringSparrow.hunger - 12;
+    for (const s of this.sparrows) {
+      if (s.id === caringSparrow.id) continue;
+      if (s.hunger < lowestHunger) {
+        lowestHunger = s.hunger;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  findOlderGenSparrow(filialSparrow) {
+    let best = null;
+    let minD = Infinity;
+    for (const s of this.sparrows) {
+      if (s.id === filialSparrow.id) continue;
+      if (s.generation < filialSparrow.generation && s.hunger < 85) {
+        const d = dist(filialSparrow.x, filialSparrow.y, s.x, s.y);
+        if (d < minD) { minD = d; best = s; }
+      }
+    }
+    return best;
+  }
+
+  spawnParticles(x, y, emoji, count = 3) {
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        x: x + randRange(-10, 10),
+        y: y + randRange(-8, 8),
+        vx: randRange(-15, 15),
+        vy: randRange(-35, -15),
+        emoji,
+        life: 1.2
+      });
+    }
+  }
+
+  handleCanvasClick(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    const rawX = e.clientX - rect.left;
+    const rawY = e.clientY - rect.top;
+
+    // 카메라 줌/이동 변환 역계산으로 월드 좌표 도출
+    const cx = (rawX - this.width / 2) / this.camera.zoom + this.width / 2 + this.camera.x;
+    const cy = (rawY - this.height / 2) / this.camera.zoom + this.height / 2 + this.camera.y;
+
+    // 참새 클릭 확인
+    for (let i = this.sparrows.length - 1; i >= 0; i--) {
+      const s = this.sparrows[i];
+      if (!s.isHidden && dist(cx, cy, s.x, s.y) < 26) {
+        this.selectEntity(s, false);
+        return;
+      }
+    }
+
+    // 알 클릭 확인
+    for (const egg of this.eggs) {
+      if (dist(cx, cy, egg.x, egg.y) < 20) {
+        this.selectEntity(egg, false);
+        return;
+      }
+    }
+
+    // 빈 땅 클릭 시 소량의 먹이 배치 편의 기능
+    if (cy > this.groundY) {
+      this.spawnFood(cx, cy);
+    }
+  }
+
+  selectEntity(entity, enableFollow = true) {
+    this.selectedEntity = entity;
+    if (enableFollow && entity instanceof Sparrow) {
+      this.followSelected = true;
+    }
+    this.updateFollowButtonUI();
+    this.updateInspector();
+  }
+
+  toggleFollowSelected() {
+    if (!this.selectedEntity || !(this.selectedEntity instanceof Sparrow)) return;
+    this.followSelected = !this.followSelected;
+    this.updateFollowButtonUI();
+  }
+
+  updateFollowButtonUI() {
+    const btn = document.getElementById('btn-follow-toggle');
+    if (!this.selectedEntity || !(this.selectedEntity instanceof Sparrow)) {
+      btn.classList.add('hidden');
+      return;
+    }
+    btn.classList.remove('hidden');
+    if (this.followSelected) {
+      btn.textContent = '🎯 시점 추적 ON';
+      btn.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500 text-white border border-amber-600 shadow-xs transition';
+    } else {
+      btn.textContent = '🎯 시점 추적 OFF';
+      btn.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-200 transition';
+    }
+  }
+
+  clearSelection() {
+    this.selectedEntity = null;
+    this.followSelected = false;
+    document.getElementById('btn-clear-selection').classList.add('hidden');
+    document.getElementById('btn-follow-toggle').classList.add('hidden');
+    document.getElementById('inspector-content').innerHTML = `
+      <div class="text-xs text-stone-500 py-4 text-center bg-white rounded-xl border border-dashed border-stone-300">
+        화면의 참새나 알을 클릭하거나 <b>생존 참새 도감</b>에서 선택하면<br>실시간 확대 모습과 상세 생태 정보를 집중 관찰할 수 있습니다.
+      </div>
+    `;
+  }
+
+  renderSparrowPortrait() {
+    const portraitCanvas = document.getElementById('sparrow-portrait-canvas');
+    if (!portraitCanvas || !(this.selectedEntity instanceof Sparrow)) return;
+    const pCtx = portraitCanvas.getContext('2d');
+    const s = this.selectedEntity;
+
+    pCtx.clearRect(0, 0, portraitCanvas.width, portraitCanvas.height);
+
+    // 배경 원형 스포트라이트
+    const sTheme = SEASONS[this.season];
+    const grad = pCtx.createLinearGradient(0, 0, 0, portraitCanvas.height);
+    grad.addColorStop(0, this.isNight() ? '#1e293b' : sTheme.skyTop);
+    grad.addColorStop(1, this.isNight() ? '#334155' : sTheme.ground);
+    pCtx.fillStyle = grad;
+    pCtx.fillRect(0, 0, portraitCanvas.width, portraitCanvas.height);
+
+    // 참새 확대 렌더링 (선택 링과 이름표 제외하고 본체만 확대)
+    pCtx.save();
+    pCtx.translate(portraitCanvas.width / 2, portraitCanvas.height / 2 + 4);
+    pCtx.scale(2.1, 2.1);
+
+    const prevSelected = this.selectedEntity;
+    const prevBubble = s.bubble;
+    const prevHidden = s.isHidden;
+    this.selectedEntity = null;
+    s.bubble = null;
+    s.isHidden = false;
+
+    const origX = s.x;
+    const origY = s.y;
+    s.x = 0;
+    s.y = 0;
+    s.draw(pCtx);
+    s.x = origX;
+    s.y = origY;
+
+    this.selectedEntity = prevSelected;
+    s.bubble = prevBubble;
+    s.isHidden = prevHidden;
+    pCtx.restore();
+  }
+
+  updateInspector() {
+    if (!this.selectedEntity) return;
+    const panel = document.getElementById('inspector-content');
+    document.getElementById('btn-clear-selection').classList.remove('hidden');
+    this.updateFollowButtonUI();
+
+    if (this.selectedEntity instanceof Egg) {
+      const egg = this.selectedEntity;
+      if (!this.eggs.includes(egg)) {
+        this.clearSelection();
+        return;
+      }
+      const pct = Math.min(100, Math.round((egg.hatchProgress / egg.hatchDuration) * 100));
+      panel.innerHTML = `
+        <div class="bg-white p-3 rounded-xl border border-amber-200 space-y-2 text-xs shadow-xs">
+          <div class="flex items-center justify-between font-bold text-amber-900">
+            <span class="text-sm">🥚 ${egg.generation}세대 참새 알</span>
+            <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">부화율 ${pct}%</span>
+          </div>
+          <div class="w-full bg-stone-200 h-2.5 rounded-full overflow-hidden">
+            <div class="bg-amber-500 h-full transition-all" style="width:${pct}%"></div>
+          </div>
+          <div class="text-stone-600">부모: <b>${egg.mom?.name || '?'}</b> ♥ <b>${egg.dad?.name || '?'}</b></div>
+          <div class="text-[11px] ${egg.incubatedByAffectionate ? 'text-rose-600 font-bold' : 'text-stone-500'}">
+            ${egg.incubatedByAffectionate ? '🥰 사랑둥이가 따뜻하게 품고 있음 (사랑둥이 유전 5%)' : '둥지에서 따뜻하게 자라는 중 (부모 성격 각 20% 유전)'}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const s = this.selectedEntity;
+    if (!this.sparrows.includes(s)) {
+      this.clearSelection();
+      return;
+    }
+
+    const mate = s.mateId ? this.getSparrowById(s.mateId) : null;
+    const hungerPct = Math.max(0, Math.round(s.hunger));
+    const status = s.getStatusSummary();
+    const ageSec = Math.floor(s.age);
+
+    // 친밀도 상위 4마리 표시
+    const topAffinities = Object.entries(s.affinity)
+      .filter(([, val]) => val > 5)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([id, val]) => {
+        const target = this.getSparrowById(Number(id));
+        if (!target) return '';
+        const isEx = s.exMateIds.has(target.id);
+        return `<span class="inline-flex items-center gap-1 bg-stone-100 px-2 py-0.5 rounded-md text-[11px] mr-1 mb-1 border border-stone-200">
+          <span>${target.personality.icon}${target.name}</span>
+          <b class="text-pink-600">${Math.round(val)}</b>${isEx ? '<span class="text-purple-600 font-bold">(💔절교)</span>' : ''}
+        </span>`;
+      }).join('');
+
+    panel.innerHTML = `
+      <div class="bg-white p-3 rounded-xl border border-amber-200/80 space-y-2.5 text-xs shadow-xs">
+        <!-- 상단 실시간 확대 초상화 + 기본 프로필 -->
+        <div class="flex items-center gap-3">
+          <div class="w-16 h-16 rounded-2xl overflow-hidden border-2 border-amber-300 shrink-0 shadow-inner relative">
+            <canvas id="sparrow-portrait-canvas" width="64" height="64" class="w-full h-full"></canvas>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-black text-base text-stone-900 truncate">${s.name}</span>
+              <span class="px-1.5 py-0.5 rounded-md bg-stone-100 text-stone-700 font-bold text-[11px] border border-stone-200">${s.generation}세대 · ${s.getLifeStage()} (${ageSec}초)</span>
+            </div>
+            <div class="mt-1 flex items-center gap-1.5 flex-wrap">
+              <span class="px-2 py-0.5 rounded-full font-bold text-[11px]" style="background:${s.personality.bg}; color:${s.personality.color}">
+                ${s.personality.icon} ${s.personality.name}
+              </span>
+              <span class="px-2 py-0.5 rounded-full font-bold text-[11px] border ${status.badgeClass}">
+                ${status.label}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 성격 특성 설명 -->
+        <div class="bg-stone-50 p-2 rounded-lg border border-stone-200/70 text-[11px] text-stone-600 leading-relaxed">
+          <b class="text-stone-800">${s.personality.icon} ${s.personality.name} 특성:</b> ${s.personality.desc}
+        </div>
+
+        <!-- 포만감 & 건강 수치 게이지 -->
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px] font-bold">
+            <span class="text-stone-700">🌾 포만감 (에너지)</span>
+            <span class="${hungerPct < 30 ? 'text-red-600' : 'text-emerald-700'}">${hungerPct}% / 100%</span>
+          </div>
+          <div class="w-full bg-stone-200 h-2.5 rounded-full overflow-hidden">
+            <div class="h-full transition-all duration-200 ${hungerPct < 30 ? 'bg-red-500' : 'bg-emerald-500'}" style="width:${hungerPct}%"></div>
+          </div>
+        </div>
+
+        <!-- 단짝 & 가족 관계 -->
+        <div class="grid grid-cols-2 gap-1.5 pt-1 border-t border-stone-100 text-[11px]">
+          <div class="bg-pink-50/70 p-2 rounded-lg border border-pink-100">
+            <div class="text-pink-800/70 font-bold text-[10px]">💞 현재 단짝</div>
+            <div class="font-black text-pink-700 mt-0.5 truncate">
+              ${mate ? `${mate.personality.icon} ${mate.name} (${mate.personality.name})` : '없음 (솔로)'}
+            </div>
+          </div>
+          <div class="bg-stone-50 p-2 rounded-lg border border-stone-200/70">
+            <div class="text-stone-400 font-bold text-[10px]">👪 부모 & 이별 기록</div>
+            <div class="font-bold text-stone-700 mt-0.5 truncate">
+              ${s.parents ? `${s.parents.momName}♥${s.parents.dadName}` : '1세대 창시자'} · 💔${s.exMateIds.size}회
+            </div>
+          </div>
+        </div>
+
+        ${topAffinities ? `<div class="pt-1 border-t border-stone-100"><div class="text-[10px] font-bold text-stone-400 mb-1">💕 주요 친밀도 (100 달성 시 단짝, 바람둥이 70)</div><div>${topAffinities}</div></div>` : ''}
+      </div>
+    `;
+
+    this.renderSparrowPortrait();
+  }
+
+  toggleLiveRoster() {
+    const modal = document.getElementById('roster-modal');
+    modal.classList.toggle('hidden');
+    if (!modal.classList.contains('hidden')) {
+      this.renderLiveRoster();
+    }
+  }
+
+  setRosterFilter(filterKey) {
+    this.rosterFilter = filterKey;
+    document.querySelectorAll('.roster-filter-btn').forEach(btn => {
+      btn.classList.remove('bg-amber-500', 'text-white');
+      btn.classList.add('bg-white', 'text-stone-600');
+    });
+    const active = document.getElementById(`filter-${filterKey}`);
+    if (active) {
+      active.classList.add('bg-amber-500', 'text-white');
+      active.classList.remove('bg-white', 'text-stone-600');
+    }
+    this.renderLiveRoster();
+  }
+
+  setRosterPersonalityFilter(personalityKey) {
+    this.rosterPersonalityFilter = personalityKey;
+    this.renderLiveRoster();
+  }
+
+  renderLiveRoster() {
+    const modal = document.getElementById('roster-modal');
+    if (modal.classList.contains('hidden')) return;
+
+    document.getElementById('roster-total-count').textContent = this.sparrows.length;
+    const grid = document.getElementById('roster-grid');
+
+    // 필터 적용
+    const filtered = this.sparrows.filter(s => {
+      if (this.rosterPersonalityFilter !== 'ALL' && s.personality.id !== this.rosterPersonalityFilter) {
+        return false;
+      }
+      if (this.rosterFilter === 'MATED' && s.mateId === null) return false;
+      if (this.rosterFilter === 'SINGLE' && s.mateId !== null) return false;
+      if (this.rosterFilter === 'SICK' && !s.hasCold) return false;
+      if (this.rosterFilter === 'HUNGRY' && s.hunger >= 40) return false;
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      grid.innerHTML = `
+        <div class="col-span-full py-12 text-center text-stone-500 text-sm bg-white rounded-2xl border border-dashed border-stone-300">
+          조건에 해당하는 생존 참새가 없습니다.
+        </div>
+      `;
+      return;
+    }
+
+    grid.innerHTML = filtered.map(s => {
+      const mate = s.mateId ? this.getSparrowById(s.mateId) : null;
+      const status = s.getStatusSummary();
+      const hungerPct = Math.max(0, Math.round(s.hunger));
+      const isSelected = this.selectedEntity && this.selectedEntity.id === s.id;
+
+      return `
+        <div onclick="sim.inspectFromRoster(${s.id})" class="cursor-pointer bg-white hover:bg-amber-50/60 transition rounded-2xl p-3.5 border ${isSelected ? 'border-amber-500 ring-2 ring-amber-300' : 'border-stone-200'} shadow-xs flex flex-col justify-between gap-2.5">
+          <div>
+            <!-- 이름, 세대, 성격 배지 -->
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-1.5">
+                  <span class="font-black text-sm text-stone-900">${s.name}</span>
+                  <span class="text-[11px] font-bold px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">${s.generation}세대 · ${s.getLifeStage()}</span>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full font-bold text-xs shrink-0" style="background:${s.personality.bg}; color:${s.personality.color}">
+                ${s.personality.icon} ${s.personality.name}
+              </span>
+            </div>
+
+            <!-- 현재 상태 배지 -->
+            <div class="mt-2 flex items-center justify-between gap-1">
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-bold border ${status.badgeClass}">
+                ${status.label}
+              </span>
+              <span class="text-[11px] font-bold ${hungerPct < 30 ? 'text-red-600' : 'text-stone-500'}">
+                🌾 ${hungerPct}%
+              </span>
+            </div>
+          </div>
+
+          <!-- 단짝(짝꿍) 정보 -->
+          <div class="pt-2 border-t border-stone-100 flex items-center justify-between text-xs">
+            <span class="text-stone-400 font-bold text-[11px]">💞 단짝:</span>
+            ${mate
+              ? `<span class="font-bold text-pink-600">${mate.personality.icon} ${mate.name} <span class="text-[10px] text-pink-400">(${mate.personality.name})</span></span>`
+              : `<span class="text-stone-400 text-[11px]">없음</span>`
+            }
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  inspectFromRoster(sparrowId) {
+    const target = this.getSparrowById(sparrowId);
+    if (!target) return;
+    this.toggleLiveRoster();
+    this.selectEntity(target, true);
+  }
+
+  addLog(message, colorClass = 'text-stone-700') {
+    const logContainer = document.getElementById('event-log');
+    const item = document.createElement('div');
+    item.className = `p-1.5 rounded-lg bg-stone-50 border border-stone-100 leading-snug ${colorClass}`;
+    item.textContent = message;
+    logContainer.prepend(item);
+
+    while (logContainer.children.length > 45) {
+      logContainer.removeChild(logContainer.lastChild);
+    }
+  }
+
+  clearLogs() {
+    document.getElementById('event-log').innerHTML = '';
+  }
+
+  togglePersonalityGuide() {
+    document.getElementById('guide-modal').classList.toggle('hidden');
+  }
+
+  update(dt) {
+    if (this.paused) return;
+    const scaledDt = dt * this.speed;
+
+    // 1. 시간 및 계절 자동 흐름
+    this.timeOfDay += scaledDt / this.dayLength;
+    if (this.timeOfDay >= 1.0) {
+      this.timeOfDay -= 1.0;
+      this.day++;
+      // 3일마다 계절 자동 순환
+      if ((this.day - 1) % 3 === 0) {
+        const order = ['spring', 'summer', 'autumn', 'winter'];
+        const nextSeason = order[(order.indexOf(this.season) + 1) % order.length];
+        this.setSeason(nextSeason);
+      }
+    }
+
+    // 2. 날씨 가끔 자동 변화
+    this.weatherTimer += scaledDt;
+    if (this.weatherTimer > 45) {
+      this.weatherTimer = 0;
+      if (Math.random() < 0.45) {
+        const choices = this.season === 'winter'
+          ? ['clear', 'cloudy', 'snow']
+          : ['clear', 'cloudy', 'rain'];
+        const nextW = choices[randInt(0, choices.length - 1)];
+        if (nextW !== this.weather) this.setWeather(nextW);
+      }
+    }
+
+    // 3. 자연 먹이 생성 (겨울에는 먹이가 적게 자람)
+    const maxFood = this.season === 'winter' ? 14 : 28;
+    if (this.foods.length < maxFood && Math.random() < 0.55 * scaledDt) {
+      this.spawnFood();
+    }
+
+    // 4. 포식자 랜덤 습격 타이머
+    if (!this.predator && this.sparrows.length > 3) {
+      this.predatorCooldown -= scaledDt;
+      if (this.predatorCooldown <= 0) {
+        this.spawnPredator();
+      }
+    }
+
+    // 5. 엔티티 업데이트
+    if (this.predator) this.predator.update(scaledDt);
+    for (const s of [...this.sparrows]) s.update(scaledDt);
+    for (const egg of [...this.eggs]) egg.update(scaledDt);
+
+    // 6. 파티클 업데이트
+    for (const p of this.particles) {
+      p.x += p.vx * scaledDt;
+      p.y += p.vy * scaledDt;
+      p.life -= scaledDt;
+    }
+    this.particles = this.particles.filter(p => p.life > 0);
+
+    this.updateWeatherParticles(scaledDt);
+    this.updateCamera(dt);
+    this.updateHUD();
+  }
+
+  updateCamera(dt) {
+    let targetX = 0;
+    let targetY = 0;
+    let targetZoom = 1;
+
+    if (this.followSelected && this.selectedEntity instanceof Sparrow && this.sparrows.includes(this.selectedEntity)) {
+      targetZoom = 1.65;
+      const desiredOffsetX = this.selectedEntity.x - this.width / 2;
+      const desiredOffsetY = this.selectedEntity.y - this.height / 2;
+      const maxOffsetX = (this.width - this.width / targetZoom) / 2;
+      const maxOffsetY = (this.height - this.height / targetZoom) / 2;
+      targetX = clamp(desiredOffsetX, -maxOffsetX, maxOffsetX);
+      targetY = clamp(desiredOffsetY, -maxOffsetY, maxOffsetY);
+    }
+
+    const lerp = Math.min(1, dt * 6);
+    this.camera.x += (targetX - this.camera.x) * lerp;
+    this.camera.y += (targetY - this.camera.y) * lerp;
+    this.camera.zoom += (targetZoom - this.camera.zoom) * lerp;
+  }
+
+  updateWeatherParticles(dt) {
+    if (this.weather === 'rain' || this.weather === 'snow') {
+      const targetCount = this.weather === 'rain' ? 90 : 65;
+      while (this.weatherParticles.length < targetCount) {
+        this.weatherParticles.push({
+          x: randRange(0, this.width),
+          y: randRange(-this.height, 0),
+          speed: this.weather === 'rain' ? randRange(380, 520) : randRange(45, 95),
+          drift: this.weather === 'rain' ? -45 : randRange(-20, 20)
+        });
+      }
+      for (const wp of this.weatherParticles) {
+        wp.y += wp.speed * dt;
+        wp.x += wp.drift * dt;
+        if (wp.y > this.height) {
+          wp.y = -10;
+          wp.x = randRange(0, this.width);
+        }
+      }
+    } else {
+      this.weatherParticles = [];
+    }
+  }
+
+  updateHUD() {
+    document.getElementById('ui-day').textContent = `${this.day}일차`;
+    const hours = Math.floor(this.timeOfDay * 24);
+    const mins = Math.floor((this.timeOfDay * 24 - hours) * 60);
+    const timeStr = `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+    const night = this.isNight();
+    document.getElementById('ui-time-icon').textContent = night ? '🌙' : '☀️';
+    document.getElementById('ui-time').textContent = `${night ? '밤' : '낮'} ${timeStr}`;
+
+    document.getElementById('ui-sparrow-count').textContent = this.sparrows.length;
+    document.getElementById('btn-roster-count').textContent = this.sparrows.length;
+    document.getElementById('ui-egg-count').textContent = this.eggs.length;
+    document.getElementById('ui-food-count').textContent = this.foods.length;
+
+    if (this.selectedEntity && Math.random() < 0.35) {
+      this.updateInspector();
+    }
+    if (!document.getElementById('roster-modal').classList.contains('hidden') && Math.random() < 0.2) {
+      this.renderLiveRoster();
+    }
+  }
+
+  draw() {
+    const ctx = this.ctx;
+    const sTheme = SEASONS[this.season];
+    const night = this.isNight();
+
+    ctx.save();
+    ctx.translate(this.width / 2, this.height / 2);
+    ctx.scale(this.camera.zoom, this.camera.zoom);
+    ctx.translate(-this.width / 2 - this.camera.x, -this.height / 2 - this.camera.y);
+
+    // 1. 하늘 그라데이션 (낮/밤 & 날씨 반영)
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, this.groundY);
+    if (night) {
+      skyGrad.addColorStop(0, '#0f172a');
+      skyGrad.addColorStop(1, '#1e293b');
+    } else if (this.weather === 'rain' || this.weather === 'cloudy') {
+      skyGrad.addColorStop(0, '#64748b');
+      skyGrad.addColorStop(1, '#cbd5e1');
+    } else {
+      skyGrad.addColorStop(0, sTheme.skyTop);
+      skyGrad.addColorStop(1, sTheme.skyBot);
+    }
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, this.width, this.groundY);
+
+    // 해 / 달 / 별
+    if (night) {
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(this.width * 0.82, 65, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(this.width * 0.82 - 7, 60, 19, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 별빛
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      for (let i = 0; i < 18; i++) {
+        ctx.fillRect((i * 97) % this.width, (i * 43) % (this.groundY - 40), 2, 2);
+      }
+    } else if (this.weather === 'clear') {
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(this.width * 0.15, 65, 26, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. 땅 & 들판
+    const groundGrad = ctx.createLinearGradient(0, this.groundY, 0, this.height);
+    groundGrad.addColorStop(0, sTheme.ground);
+    groundGrad.addColorStop(1, sTheme.groundDark);
+    ctx.fillStyle = groundGrad;
+    ctx.fillRect(0, this.groundY, this.width, this.height - this.groundY);
+
+    // 3. 연못 (물가 - 호기심 참새가 구경하는 곳)
+    ctx.fillStyle = this.season === 'winter' ? '#bae6fd' : '#38bdf8';
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(this.pond.x, this.pond.y, this.pond.rx, this.pond.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 4. 나무 (계절별 잎 색상 변화)
+    for (const t of this.trees) {
+      ctx.save();
+      ctx.translate(t.x, t.y);
+      ctx.scale(t.scale, t.scale);
+      // 기둥
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(-10, -75, 20, 75);
+      // 수관
+      ctx.fillStyle = sTheme.treeLeaf;
+      ctx.beginPath();
+      ctx.arc(0, -95, 42, 0, Math.PI * 2);
+      ctx.arc(-28, -78, 30, 0, Math.PI * 2);
+      ctx.arc(28, -78, 30, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = sTheme.treeLeafAlt;
+      ctx.beginPath();
+      ctx.arc(10, -102, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 5. 둥지 (알 놓는 곳)
+    for (const n of this.nests) {
+      ctx.fillStyle = '#92400e';
+      ctx.beginPath();
+      ctx.ellipse(n.x, n.y, 26, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // 6. 먹이 렌더링
+    for (const f of this.foods) {
+      ctx.font = f.isCooked ? '15px sans-serif' : '13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(f.isCooked ? '🍙' : '🌾', f.x, f.y);
+    }
+
+    // 7. 알 렌더링
+    for (const egg of this.eggs) {
+      egg.draw(ctx);
+    }
+
+    // 8. 참새 렌더링 (Y좌표 정렬로 입체감 부여)
+    const sortedSparrows = [...this.sparrows].sort((a, b) => a.y - b.y);
+    for (const s of sortedSparrows) {
+      s.draw(ctx);
+    }
+
+    // 9. 수풀 (겁쟁이 및 참새들의 은신처)
+    for (const b of this.bushes) {
+      ctx.fillStyle = this.season === 'winter' ? '#cbd5e1' : (this.season === 'autumn' ? '#d97706' : '#15803d');
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, 22, Math.PI, 0);
+      ctx.arc(b.x - 16, b.y + 2, 16, Math.PI, 0);
+      ctx.arc(b.x + 16, b.y + 2, 16, Math.PI, 0);
+      ctx.fill();
+
+      // 숨어있는 참새 수 표시
+      const hiddenCount = this.sparrows.filter(s => s.isHidden && dist(s.x, s.y, b.x, b.y) < 30).length;
+      if (hiddenCount > 0) {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`👀 ${hiddenCount}마리 숨음`, b.x, b.y - 6);
+      }
+    }
+
+    // 10. 포식자 렌더링
+    if (this.predator) {
+      this.predator.draw(ctx);
+    }
+
+    // 11. 이모지 파티클
+    for (const p of this.particles) {
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.font = '14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(p.emoji, p.x, p.y);
+      ctx.globalAlpha = 1;
+    }
+
+    // 12. 비 / 눈 날씨 효과
+    if (this.weather === 'rain') {
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.65)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (const wp of this.weatherParticles) {
+        ctx.moveTo(wp.x, wp.y);
+        ctx.lineTo(wp.x - 3, wp.y + 12);
+      }
+      ctx.stroke();
+    } else if (this.weather === 'snow') {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      for (const wp of this.weatherParticles) {
+        ctx.beginPath();
+        ctx.arc(wp.x, wp.y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 13. 밤 어둠 오버레이
+    if (night) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
+
+    ctx.restore();
+  }
+
+  loop(timestamp) {
+    const dt = Math.min(0.1, (timestamp - this.lastTimestamp) / 1000);
+    this.lastTimestamp = timestamp;
+
+    this.update(dt);
+    this.draw();
+
+    requestAnimationFrame((t) => this.loop(t));
+  }
+}
+
+// 시뮬레이션 시작
+let sim;
+window.onload = () => {
+  sim = new SparrowSimulation();
+};
+</script>
+</body>
+</html>

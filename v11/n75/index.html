@@ -1,0 +1,1307 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>3D 리얼리스틱 턴제 RPG - 13지역 대확장 & 캐릭터 외형</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Malgun Gothic', sans-serif; background-color: #0d1117; color: #f0f6fc; user-select: none; }
+        #game-container { position: relative; width: 100vw; height: 100vh; }
+
+        /* 상단 상태창 (HUD) */
+        #hud {
+            position: absolute; top: 15px; left: 15px;
+            background: rgba(13, 17, 23, 0.85); backdrop-filter: blur(6px);
+            padding: 14px 16px; border-radius: 12px;
+            border: 1px solid rgba(255,255,255,0.16); min-width: 315px; z-index: 5;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+        }
+        .region-badge {
+            display: inline-block; background: rgba(56, 139, 253, 0.18); border: 1px solid rgba(56, 139, 253, 0.5);
+            color: #79c0ff; padding: 3px 9px; border-radius: 6px; font-size: 12.5px;
+            font-weight: bold; margin-bottom: 6px;
+        }
+        .time-badge {
+            display: inline-block; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15);
+            color: #e6edf3; padding: 3px 8px; border-radius: 6px; font-size: 12px; margin-left: 4px;
+        }
+        .stat-bar { margin: 5px 0; font-size: 13px; }
+        .bar-wrap { width: 100%; height: 7px; background: rgba(255,255,255,0.12); border-radius: 4px; overflow: hidden; margin-top: 3px; }
+        .bar-fill-hp { height: 100%; background: linear-gradient(90deg, #da3633, #f85149); transition: width 0.2s; }
+        .bar-fill-stm { height: 100%; background: linear-gradient(90deg, #1f6feb, #58a6ff); transition: width 0.15s; }
+        .hp-text { color: #ff7b72; font-weight: bold; }
+        .stm-text { color: #79c0ff; font-weight: bold; }
+        .gold-text { color: #ffd700; font-weight: bold; }
+        .ore-text { color: #56d4dd; font-weight: bold; }
+
+        /* 등급 컬러 */
+        .grade-N { color: #c9d1d9; }
+        .grade-R { color: #58a6ff; }
+        .grade-SR { color: #bc8cff; }
+        .grade-SSR { color: #ffd43b; text-shadow: 0 0 10px rgba(255, 212, 59, 0.55); }
+
+        /* 우측 상단 버튼들 */
+        #top-right-controls {
+            position: absolute; top: 15px; right: 15px;
+            display: flex; gap: 8px; flex-wrap: wrap; max-width: 740px; justify-content: flex-end; z-index: 5;
+        }
+        .hud-btn {
+            background: #9e4700; padding: 9px 12px; border-radius: 8px;
+            font-weight: bold; cursor: pointer; font-size: 12.5px; border: 1px solid rgba(255,255,255,0.15); color: white;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+        .warp-btn { background: #0f766e; }
+        .weapon-btn { background: #b45309; }
+        .gacha-gold-btn { background: #6e40c9; }
+        .gacha-ore-btn { background: #1158c7; }
+        .roster-btn { background: #21262d; }
+        .heal-town-btn { background: #196c2e; }
+
+        /* 하단 UI */
+        #bottom-ui {
+            position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+            text-align: center; width: 730px; max-width: 94vw; z-index: 5;
+        }
+        #interaction-prompt {
+            background: rgba(255, 215, 0, 0.96); color: #111; font-weight: bold;
+            padding: 9px 20px; border-radius: 20px; display: none; margin-bottom: 10px;
+            cursor: pointer; font-size: 14.5px; box-shadow: 0 6px 16px rgba(0,0,0,0.45);
+        }
+        #log-box {
+            background: rgba(13, 17, 23, 0.86); backdrop-filter: blur(6px);
+            padding: 10px 12px; border-radius: 10px; height: 74px; overflow-y: auto;
+            font-size: 12.5px; border: 1px solid rgba(255,255,255,0.15); text-align: left; line-height: 1.45;
+        }
+
+        /* 모달 */
+        .modal-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(5, 8, 15, 0.88); backdrop-filter: blur(4px);
+            display: none; flex-direction: column; justify-content: center; align-items: center; z-index: 15;
+        }
+        .modal-card {
+            background: #161b22; border: 1px solid rgba(255,255,255,0.2); border-radius: 14px;
+            padding: 22px; width: 840px; max-width: 93vw; max-height: 84vh; overflow-y: auto;
+            box-shadow: 0 16px 40px rgba(0,0,0,0.6);
+        }
+        .gacha-result-box {
+            text-align: center; background: #0d1117; padding: 22px; border-radius: 12px;
+            border: 1px solid rgba(255,215,0,0.5); margin: 14px 0;
+        }
+        .item-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+            gap: 10px; margin-top: 12px;
+        }
+        .item-card {
+            background: #21262d; border: 1px solid rgba(255,255,255,0.12); border-radius: 9px;
+            padding: 11px; font-size: 12.5px; display: flex; flex-direction: column; justify-content: space-between;
+        }
+        .item-card.active-card { border: 2px solid #3fb950; background: #14261c; }
+
+        /* 턴제 전투 화면 */
+        #battle-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(8, 12, 20, 0.94); backdrop-filter: blur(5px);
+            display: none; flex-direction: column; justify-content: center; align-items: center; z-index: 10;
+        }
+        .battle-arena {
+            display: flex; justify-content: space-around; align-items: center;
+            width: 85%; max-width: 880px; margin-bottom: 22px;
+            background: rgba(22, 27, 34, 0.95); padding: 26px; border-radius: 16px;
+            border: 1px solid rgba(255,255,255,0.18);
+        }
+        .combatant { text-align: center; width: 215px; transition: transform 0.15s; }
+        .combatant.hit { transform: translateX(8px); filter: brightness(1.8); }
+        .avatar {
+            width: 78px; height: 78px; margin: 0 auto 10px; border-radius: 14px;
+            display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: bold;
+            box-shadow: 0 6px 16px rgba(0,0,0,0.4);
+        }
+        .player-av { background: linear-gradient(135deg, #1f6feb, #58a6ff); }
+        .ally-av { background: linear-gradient(135deg, #238636, #3fb950); }
+        .enemy-av { background: linear-gradient(135deg, #b62324, #f85149); }
+
+        .battle-controls { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+        button {
+            padding: 9px 15px; font-size: 13px; font-weight: bold; cursor: pointer;
+            border: 1px solid rgba(255,255,255,0.14); border-radius: 8px; background: #30363d; color: #f0f6fc;
+            transition: transform 0.12s, filter 0.15s;
+        }
+        button:hover:not(:disabled) { filter: brightness(1.18); transform: translateY(-1px); }
+        button:disabled { opacity: 0.4; cursor: not-allowed; }
+        .btn-atk { background: #b62324; }
+        .btn-skill { background: #1f6feb; }
+        .btn-guard { background: #6e7681; }
+        .btn-heal { background: #238636; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+<div id="game-container">
+    <!-- HUD -->
+    <div id="hud">
+        <div>
+            <span class="region-badge" id="current-region">📍 시작의 초원</span>
+            <span class="time-badge" id="time-badge">☀️ 낮</span>
+        </div>
+        <div class="stat-bar" style="margin-top:8px;">
+            주인공 HP: <span id="p-hp" class="hp-text">100 / 100</span> (총 ATK <span id="p-atk">22</span>)
+            <div class="bar-wrap"><div class="bar-fill-hp" id="p-hp-bar" style="width:100%;"></div></div>
+        </div>
+        <div class="stat-bar">
+            장착 무기: <span id="w-name" style="font-weight:bold;">녹슨 철검 +0</span>
+        </div>
+        <div class="stat-bar">
+            스테미나: <span id="p-stm" class="stm-text">100 / 100</span> <span style="font-size:11px; color:#8b949e;">(Shift 달리기)</span>
+            <div class="bar-wrap"><div class="bar-fill-stm" id="p-stm-bar" style="width:100%;"></div></div>
+        </div>
+        <div class="stat-bar" id="ally-hud">
+            출전 동료: <span id="a-name" style="font-weight:bold;">없음</span>
+            <span id="a-stats" style="display:none;">| HP <span id="a-hp" class="hp-text">0/0</span> | ATK <span id="a-atk">0</span></span>
+        </div>
+        <div class="stat-bar">광석: <span id="ore-count" class="ore-text">5</span>개 | 골드: <span id="gold-count" class="gold-text">150</span>G</div>
+    </div>
+
+    <!-- 상단 우측 버튼 -->
+    <div id="top-right-controls">
+        <button class="hud-btn warp-btn" onclick="openWarpModal()">🧭 지역 이동 (13곳)</button>
+        <button class="hud-btn weapon-btn" onclick="openWeaponModal()">⚔️ 무기 대장간 (10종)</button>
+        <button class="hud-btn gacha-gold-btn" onclick="pullGacha('gold')">🎲 동료 뽑기 (50G)</button>
+        <button class="hud-btn gacha-ore-btn" onclick="pullGacha('ore')">💎 광석 뽑기 (광석 2개)</button>
+        <button class="hud-btn roster-btn" onclick="openRosterModal()">👥 동료 도감 (<span id="owned-count">0</span>/20)</button>
+        <button class="hud-btn heal-town-btn" onclick="restAtCamp()">⛺ 휴식 (20G)</button>
+    </div>
+
+    <!-- 하단 로그 -->
+    <div id="bottom-ui">
+        <div id="interaction-prompt" onclick="triggerInteraction()">[Space] 상호작용</div>
+        <div id="log-box">월드가 13개 지역으로 확장되고 캐릭터 3D 외형 및 걸음걸이 애니메이션이 추가되었습니다!</div>
+    </div>
+
+    <!-- 턴제 전투 화면 -->
+    <div id="battle-screen">
+        <h2 id="battle-title">턴제 전투</h2>
+        <div class="battle-arena">
+            <div class="combatant" id="c-player">
+                <div class="avatar player-av">나</div>
+                <div>주인공 <span id="guard-tag" style="color:#79c0ff; font-size:12px;"></span></div>
+                <div class="hp-text" id="b-p-hp">100/100</div>
+            </div>
+            <div class="combatant" id="b-ally-box" style="display:none;">
+                <div class="avatar ally-av" id="b-a-avatar">동료</div>
+                <div id="b-a-name">동료</div>
+                <div class="hp-text" id="b-a-hp">0/0</div>
+            </div>
+            <div style="font-size:24px; font-weight:bold; color:#8b949e;">VS</div>
+            <div class="combatant" id="c-enemy">
+                <div class="avatar enemy-av">적</div>
+                <div id="b-e-name">몬스터</div>
+                <div class="hp-text" id="b-e-hp">0/0</div>
+            </div>
+        </div>
+
+        <div id="battle-log" style="margin-bottom: 18px; font-size: 15.5px; color: #ffd43b; min-height: 24px;">당신의 턴입니다!</div>
+        <div class="battle-controls" id="battle-buttons">
+            <button class="btn-atk" onclick="playerAction('attack')">⚔️ 기본 공격</button>
+            <button class="btn-skill" onclick="playerAction('skill')">🔥 무기 스킬 (광석 1개)</button>
+            <button class="btn-guard" onclick="playerAction('guard')">🛡️ 방어 태세 (피해 65% 감소)</button>
+            <button class="btn-heal" onclick="playerAction('heal')">💚 응급 치료 (HP 30 회복)</button>
+        </div>
+    </div>
+
+    <!-- 지역 이동 모달 -->
+    <div class="modal-overlay" id="warp-modal">
+        <div class="modal-card">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <h2 style="margin:0;">🧭 대확장 월드 지역 이동 (총 13개 지역)</h2>
+                <button onclick="closeModal('warp-modal')" style="background:#b62324;">닫기</button>
+            </div>
+            <p style="font-size:12.5px; color:#8b949e; margin:8px 0;">
+                넓어진 13개 지역을 걸어서 탐험하거나 원하는 지역으로 즉시 이동하세요.
+            </p>
+            <div class="item-grid" id="warp-grid"></div>
+        </div>
+    </div>
+
+    <!-- 뽑기 모달 -->
+    <div class="modal-overlay" id="gacha-modal">
+        <div class="modal-card" style="max-width: 500px; text-align: center;">
+            <h2 style="margin-top:0;">🎲 동료 소환 결과</h2>
+            <div class="gacha-result-box" id="gacha-result-content"></div>
+            <button onclick="closeModal('gacha-modal')" style="background:#1f6feb;">확인</button>
+        </div>
+    </div>
+
+    <!-- 동료 도감 모달 -->
+    <div class="modal-overlay" id="roster-modal">
+        <div class="modal-card">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <h2 style="margin:0;">👥 동료 도감 및 출전 편성 (총 20명)</h2>
+                <button onclick="closeModal('roster-modal')" style="background:#b62324;">닫기</button>
+            </div>
+            <p style="font-size:12.5px; color:#8b949e; margin:8px 0;">
+                등급 확률: <b class="grade-N">N (45%)</b> · <b class="grade-R">R (30%)</b> · <b class="grade-SR">SR (18%)</b> · <b class="grade-SSR">SSR (7%)</b>
+            </p>
+            <div class="item-grid" id="roster-grid"></div>
+        </div>
+    </div>
+
+    <!-- 무기 10종 대장간 모달 -->
+    <div class="modal-overlay" id="weapon-modal">
+        <div class="modal-card">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <h2 style="margin:0;">⚔️ 무기 대장간 (총 10종)</h2>
+                <button onclick="closeModal('weapon-modal')" style="background:#b62324;">닫기</button>
+            </div>
+            <p style="font-size:12.5px; color:#8b949e; margin:8px 0;">
+                무기마다 공격력·치명타율·명중률·스킬 배율이 다릅니다. 제작 후 장착하거나 강화해 보세요!
+            </p>
+            <div class="item-grid" id="weapon-grid"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- 1. 13개 확장 지역 데이터 ---
+    const REGIONS = [
+        { name: '🌿 시작의 초원',     desc: '안전한 시작 지대 · 고블린 정찰병',           x: 0,   z: 0 },
+        { name: '⛏️ 어두운 광산',     desc: '광산 광맥 · 광산 골렘 (보스)',               x: -24, z: -24 },
+        { name: '❄️ 설원 지대',       desc: '설원 크리스탈 · 빙하 거인 (보스)',           x: 24,  z: -24 },
+        { name: '🔥 화산 지대',       desc: '마그마 광맥 · 용암 드래곤 (보스)',           x: -24, z: 24 },
+        { name: '🏜️ 황금 사막',       desc: '사막 사파이어 광맥 · 고대 스핑크스 (보스)',   x: 24,  z: 24 },
+        { name: '🏛️ 고대 유적',       desc: '고대 유적 수정 · 타락한 군주 (보스)',         x: 0,   z: -36 },
+        { name: '🌲 심연의 숲',       desc: '에메랄드 수액 광맥 · 고대 드루이드 (보스)',   x: 44,  z: 0 },
+        { name: '⚡ 천둥 고원',       desc: '썬더 쿼츠 광맥 · 뇌신 골렘 (보스)',           x: -44, z: 0 },
+        { name: '🌌 별빛 심연',       desc: '스타라이트 광맥 · 별빛 군주 (보스)',         x: 0,   z: -58 },
+        { name: '🌊 푸른 산호 해안',   desc: '진주 수정 광맥 · 심해 크라켄 (보스)',         x: 0,   z: 54 },
+        { name: '🍄 환상의 버섯 군락', desc: '발광 버섯석 광맥 · 버섯 여왕 (보스)',         x: 56,  z: 48 },
+        { name: '🗡️ 망각의 칼날 협곡', desc: '흑요석 검광맥 · 검의 망령 (보스)',           x: -56, z: 48 },
+        { name: '👑 하늘 신전 성소',   desc: '천공 성석 광맥 · 창공의 신 (최종 보스)',     x: 0,   z: -84 }
+    ];
+
+    // --- 2. 무기 10종 데이터 ---
+    const WEAPON_TEMPLATES = [
+        { id: 1,  name: '녹슨 철검',         grade: 'N',   atk: 12, crit: 0.15, acc: 0.90, skillMult: 1.9, craftOre: 0,  craftGold: 0,   color: 0x9ca3af },
+        { id: 2,  name: '채굴용 곡괭이검',   grade: 'N',   atk: 16, crit: 0.18, acc: 0.91, skillMult: 2.0, craftOre: 2,  craftGold: 40,  color: 0xd1d5db },
+        { id: 3,  name: '사냥꾼의 장궁검',   grade: 'R',   atk: 23, crit: 0.25, acc: 0.95, skillMult: 2.1, craftOre: 4,  craftGold: 90,  color: 0x58a6ff },
+        { id: 4,  name: '서리 이빨 단검',     grade: 'R',   atk: 25, crit: 0.34, acc: 0.96, skillMult: 2.1, craftOre: 5,  craftGold: 110, color: 0x7dd3fc },
+        { id: 5,  name: '사막의 시미터',     grade: 'R',   atk: 28, crit: 0.28, acc: 0.94, skillMult: 2.2, craftOre: 6,  craftGold: 130, color: 0xfbbf24 },
+        { id: 6,  name: '화염 마도검',       grade: 'SR',  atk: 36, crit: 0.26, acc: 0.93, skillMult: 2.4, craftOre: 8,  craftGold: 180, color: 0xf97316 },
+        { id: 7,  name: '유적 수호자의 창검', grade: 'SR',  atk: 40, crit: 0.24, acc: 0.95, skillMult: 2.4, craftOre: 10, craftGold: 220, color: 0xc084fc },
+        { id: 8,  name: '용암 분쇄 대검',   grade: 'SSR', atk: 52, crit: 0.28, acc: 0.92, skillMult: 2.7, craftOre: 13, craftGold: 300, color: 0xef4444 },
+        { id: 9,  name: '천공의 성검',       grade: 'SSR', atk: 56, crit: 0.32, acc: 0.98, skillMult: 2.8, craftOre: 15, craftGold: 360, color: 0x38bdf8 },
+        { id: 10, name: '종말의 세계수검',   grade: 'SSR', atk: 65, crit: 0.38, acc: 0.99, skillMult: 3.1, craftOre: 18, craftGold: 450, color: 0xfacc15 }
+    ];
+
+    const ownedWeapons = { 1: { ...WEAPON_TEMPLATES[0], level: 0 } };
+
+    function getWeaponAtk(w) { return w.atk + w.level * 4; }
+    function getEquippedWeapon() { return ownedWeapons[state.equippedWeaponId] || ownedWeapons[1]; }
+    function getTotalPlayerAtk() { return state.player.baseAtk + getWeaponAtk(getEquippedWeapon()); }
+
+    function craftWeapon(id) {
+        const tpl = WEAPON_TEMPLATES.find(w => w.id === id);
+        if (!tpl || ownedWeapons[id]) return;
+        if (state.ore < tpl.craftOre || state.gold < tpl.craftGold) {
+            return log(`❌ [${tpl.name}] 재료 부족! (광석 ${tpl.craftOre}개, ${tpl.craftGold}G 필요)`);
+        }
+        state.ore -= tpl.craftOre;
+        state.gold -= tpl.craftGold;
+        ownedWeapons[id] = { ...tpl, level: 0 };
+        equipWeapon(id);
+        log(`⚒️ [${tpl.grade}] ${tpl.name} 제작 완료!`);
+        updateHUD();
+        renderWeapons();
+    }
+
+    function enhanceWeapon(id) {
+        const w = ownedWeapons[id];
+        if (!w) return;
+        const oreCost = 2 + Math.floor(w.level / 2);
+        const goldCost = 40 + w.level * 25;
+        if (state.ore < oreCost || state.gold < goldCost) {
+            return log(`❌ 강화 재료 부족! (광석 ${oreCost}개, ${goldCost}G 필요)`);
+        }
+        state.ore -= oreCost;
+        state.gold -= goldCost;
+        w.level += 1;
+        log(`✨ [${w.name}] +${w.level} 강화 성공!`);
+        updateHUD();
+        renderWeapons();
+    }
+
+    function equipWeapon(id) {
+        if (!ownedWeapons[id]) return;
+        state.equippedWeaponId = id;
+        const w = ownedWeapons[id];
+        playerRig.weaponBlade.material.color.setHex(w.color);
+        log(`🗡️ [${w.name} +${w.level}] 장착.`);
+        updateHUD();
+        renderWeapons();
+    }
+
+    // --- 3. 20명의 동료 데이터 & 등급 규칙 ---
+    const GRADE_CONFIG = {
+        N:   { weight: 45, atkMult: 1.0,  hpMult: 1.0,  healBonus: 4 },
+        R:   { weight: 30, atkMult: 1.35, hpMult: 1.2,  healBonus: 8 },
+        SR:  { weight: 18, atkMult: 1.8,  hpMult: 1.45, healBonus: 14 },
+        SSR: { weight: 7,  atkMult: 2.5,  hpMult: 1.85, healBonus: 22 }
+    };
+
+    const ALLY_TEMPLATES = [
+        { id: 1,  name: '초보 견습병 레오', grade: 'N', role: '공격형', baseAtk: 10, baseHp: 70 },
+        { id: 2,  name: '동굴 채굴꾼 피트', grade: 'N', role: '균형형', baseAtk: 9,  baseHp: 80 },
+        { id: 3,  name: '마을 약초사 미나', grade: 'N', role: '치유형', baseAtk: 7,  baseHp: 75 },
+        { id: 4,  name: '초원 사냥꾼 토비', grade: 'N', role: '공격형', baseAtk: 11, baseHp: 65 },
+        { id: 5,  name: '방패 훈련생 카일', grade: 'N', role: '균형형', baseAtk: 8,  baseHp: 90 },
+        { id: 6,  name: '떠돌이 음유시인 루나', grade: 'N', role: '치유형', baseAtk: 8,  baseHp: 72 },
+
+        { id: 7,  name: '숲의 궁수 실비아', grade: 'R', role: '공격형', baseAtk: 13, baseHp: 80 },
+        { id: 8,  name: '서리 창병 아이스', grade: 'R', role: '균형형', baseAtk: 12, baseHp: 95 },
+        { id: 9,  name: '빛의 사제 엘레나', grade: 'R', role: '치유형', baseAtk: 10, baseHp: 85 },
+        { id: 10, name: '사막 도적 자하르', grade: 'R', role: '공격형', baseAtk: 14, baseHp: 78 },
+        { id: 11, name: '강철 대장장이 볼트', grade: 'R', role: '균형형', baseAtk: 13, baseHp: 100 },
+        { id: 12, name: '바람 정령사 아리아', grade: 'R', role: '치유형', baseAtk: 11, baseHp: 82 },
+
+        { id: 13, name: '화염 마검사 이그니스', grade: 'SR', role: '공격형', baseAtk: 16, baseHp: 95 },
+        { id: 14, name: '성전사 발키리 프레야', grade: 'SR', role: '균형형', baseAtk: 14, baseHp: 115 },
+        { id: 15, name: '생명의 현자 세라핌', grade: 'SR', role: '치유형', baseAtk: 12, baseHp: 100 },
+        { id: 16, name: '그림자 암살자 카게', grade: 'SR', role: '공격형', baseAtk: 17, baseHp: 88 },
+        { id: 17, name: '고대 골렘 조율사 롬', grade: 'SR', role: '균형형', baseAtk: 15, baseHp: 120 },
+
+        { id: 18, name: '천공의 용기사 크로노스', grade: 'SSR', role: '공격형', baseAtk: 20, baseHp: 125 },
+        { id: 19, name: '황금 성왕 아르카디아', grade: 'SSR', role: '균형형', baseAtk: 18, baseHp: 145 },
+        { id: 20, name: '세계수의 수호자 이실리아', grade: 'SSR', role: '치유형', baseAtk: 16, baseHp: 130 }
+    ];
+
+    const ownedAllies = {};
+
+    function computeAllyStats(template, count) {
+        const g = GRADE_CONFIG[template.grade];
+        const lbBonus = Math.max(0, count - 1);
+        return {
+            atk: Math.round(template.baseAtk * g.atkMult + lbBonus * 4),
+            maxHp: Math.round(template.baseHp * g.hpMult + lbBonus * 18),
+            healBonus: g.healBonus + lbBonus * 2
+        };
+    }
+
+    function getActiveAlly() {
+        if (!state.activeAllyId || !ownedAllies[state.activeAllyId]) return null;
+        return ownedAllies[state.activeAllyId];
+    }
+
+    function setActiveAlly(id) {
+        if (!ownedAllies[id]) return;
+        state.activeAllyId = id;
+        const a = ownedAllies[id];
+        a.hp = a.maxHp;
+        const mainColor =
+            a.grade === 'SSR' ? 0xffd43b :
+            a.grade === 'SR'  ? 0xbc8cff :
+            a.grade === 'R'   ? 0x58a6ff : 0x3fb950;
+        allyRig.torso.material.color.setHex(mainColor);
+        allyRig.cape.material.color.setHex(mainColor);
+        allyRig.root.visible = true;
+        log(`🤝 [${a.grade}] ${a.name} 동료가 편성되었습니다.`);
+        updateHUD();
+        renderRoster();
+    }
+
+    // --- 4. 게임 상태 & Three.js 3D 씬 ---
+    const state = {
+        player: { hp: 100, maxHp: 100, baseAtk: 10, stamina: 100, maxStamina: 100, guarding: false },
+        equippedWeaponId: 1,
+        activeAllyId: null,
+        ore: 5,
+        gold: 150,
+        region: '🌿 시작의 초원',
+        timeOfDay: 0.25,
+        inBattle: false,
+        currentTarget: null,
+        enemy: { name: '', hp: 0, maxHp: 0, atk: 0, mesh: null }
+    };
+
+    const playerVel = new THREE.Vector3(0, 0, 0);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x79b8ff);
+    scene.fog = new THREE.FogExp2(0x79b8ff, 0.0072);
+
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.getElementById('game-container').appendChild(renderer.domElement);
+
+    function makeGridTexture(baseHex, lineHex) {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = baseHex;
+        ctx.fillRect(0, 0, 128, 128);
+        ctx.strokeStyle = lineHex;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(1, 1, 126, 126);
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+    }
+
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x2f3e46, 0.75);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.05);
+    dirLight.position.set(25, 38, 22);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 1024;
+    dirLight.shadow.mapSize.height = 1024;
+    scene.add(dirLight);
+
+    function createGroundPatch(w, d, baseHex, lineHex, x, z, y = 0.02, repeat = 6) {
+        const tex = makeGridTexture(baseHex, lineHex);
+        tex.repeat.set(repeat, repeat);
+        const geo = new THREE.PlaneGeometry(w, d);
+        const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, metalness: 0.05 });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.set(x, y, z);
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+        return mesh;
+    }
+
+    function createBox(w, h, d, color, x, y, z, rx = 0, rz = 0) {
+        const geo = new THREE.BoxGeometry(w, h, d);
+        const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.2 });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(x, y, z);
+        mesh.rotation.set(rx, 0, rz);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+        return mesh;
+    }
+
+    // 대확장 전체 대지 (±115 범위)
+    createGroundPatch(260, 260, '#3a6b4c', 'rgba(255,255,255,0.06)', 0, 0, 0, 48);
+
+    // 기존 8개 특수 구역
+    createGroundPatch(26, 26, '#4b5563', 'rgba(255,255,255,0.08)', -24, -24, 0.02, 6); // 광산
+    createGroundPatch(26, 26, '#e2f1ff', 'rgba(100,150,200,0.14)', 24, -24, 0.02, 6);  // 설원
+    createGroundPatch(26, 26, '#291714', 'rgba(255,90,40,0.14)', -24, 24, 0.02, 6);   // 화산
+    createGroundPatch(26, 26, '#ecc96b', 'rgba(160,115,20,0.14)', 24, 24, 0.02, 6);   // 사막
+    createGroundPatch(24, 22, '#64748b', 'rgba(255,255,255,0.1)', 0, -36, 0.02, 5);    // 고대 유적
+    createGroundPatch(26, 28, '#1b4332', 'rgba(149,213,178,0.14)', 44, 0, 0.02, 6);   // 심연의 숲
+    createGroundPatch(26, 28, '#334155', 'rgba(250,204,21,0.14)', -44, 0, 0.02, 6);   // 천둥 고원
+    createGroundPatch(28, 22, '#1e1b4b', 'rgba(165,180,252,0.18)', 0, -58, 0.02, 6);   // 별빛 심연
+
+    // 신규 확장 4개 구역
+    createGroundPatch(32, 24, '#0284c7', 'rgba(224,242,254,0.18)', 0, 54, 0.02, 6);    // 푸른 산호 해안
+    createGroundPatch(28, 28, '#4c1d95', 'rgba(244,114,182,0.16)', 56, 48, 0.02, 6);   // 환상의 버섯 군락
+    createGroundPatch(28, 28, '#1f2937', 'rgba(248,113,113,0.16)', -56, 48, 0.02, 6);  // 망각의 칼날 협곡
+    createGroundPatch(32, 24, '#f8fafc', 'rgba(250,204,21,0.24)', 0, -84, 0.02, 6);    // 하늘 신전 성소
+
+    // 랜드마크
+    createBox(1.6, 5.2, 1.6, 0x74b9ff, 31, 2.4, -31, 0.06, -0.08);
+    createBox(2.6, 4.4, 2.6, 0x1f1d1c, -31, 2.2, 31);
+    createBox(1.5, 5.8, 1.5, 0xd4ac0d, 31, 2.9, 31);
+    createBox(1.8, 5.2, 1.8, 0x94a3b8, -7, 2.6, -42);
+    createBox(1.8, 5.2, 1.8, 0x94a3b8, 7, 2.6, -42);
+    createBox(1.7, 6.2, 1.7, 0x2d6a4f, 50, 3.1, -8);
+    createBox(1.5, 6.5, 1.5, 0xfacc15, -50, 3.25, -8);
+    createBox(1.6, 6.8, 1.6, 0x818cf8, -9, 3.4, -64);
+    createBox(1.6, 6.8, 1.6, 0x818cf8, 9, 3.4, -64);
+    // 신규 랜드마크
+    createBox(1.8, 3.2, 1.8, 0x38bdf8, -11, 1.6, 61);
+    createBox(1.8, 3.2, 1.8, 0x38bdf8, 11, 1.6, 61);
+    createBox(2.2, 4.8, 2.2, 0xe879f9, 64, 2.4, 42);
+    createBox(1.5, 6.4, 1.5, 0x9ca3af, -64, 3.2, 42, 0.05, -0.09);
+    createBox(2.0, 7.5, 2.0, 0xfde047, -11, 3.75, -91);
+    createBox(2.0, 7.5, 2.0, 0xfde047, 11, 3.75, -91);
+
+    // --- 3D 캐릭터 외형(머리·몸통·팔·다리·망토·무기) 빌더 ---
+    function createCharacterRig(bodyColor, headColor, capeColor, scale = 1.0, hasWeapon = false) {
+        const root = new THREE.Group();
+        root.scale.setScalar(scale);
+
+        const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.45, metalness: 0.15 });
+        const headMat = new THREE.MeshStandardMaterial({ color: headColor, roughness: 0.6 });
+        const limbMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+        const capeMat = new THREE.MeshStandardMaterial({ color: capeColor, roughness: 0.7 });
+
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.0, 0.55), bodyMat);
+        torso.position.y = 1.15;
+        torso.castShadow = true;
+        root.add(torso);
+
+        const cape = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.14), capeMat);
+        cape.position.set(0, 1.15, -0.32);
+        cape.castShadow = true;
+        root.add(cape);
+
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.68, 0.68), headMat);
+        head.position.y = 2.04;
+        head.castShadow = true;
+        root.add(head);
+
+        // 바이저/눈 장식
+        const visor = new THREE.Mesh(
+            new THREE.BoxGeometry(0.56, 0.14, 0.1),
+            new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xca8a04, emissiveIntensity: 0.35 })
+        );
+        visor.position.set(0, 2.06, 0.32);
+        root.add(visor);
+
+        const leftArmPivot = new THREE.Group();
+        leftArmPivot.position.set(-0.62, 1.55, 0);
+        const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.8, 0.28), limbMat);
+        leftArm.position.y = -0.35;
+        leftArm.castShadow = true;
+        leftArmPivot.add(leftArm);
+        root.add(leftArmPivot);
+
+        const rightArmPivot = new THREE.Group();
+        rightArmPivot.position.set(0.62, 1.55, 0);
+        const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.8, 0.28), limbMat);
+        rightArm.position.y = -0.35;
+        rightArm.castShadow = true;
+        rightArmPivot.add(rightArm);
+        root.add(rightArmPivot);
+
+        let weaponBlade = null;
+        if (hasWeapon) {
+            weaponBlade = new THREE.Mesh(
+                new THREE.BoxGeometry(0.14, 1.35, 0.22),
+                new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.7, roughness: 0.25 })
+            );
+            weaponBlade.position.set(0, -0.65, 0.35);
+            weaponBlade.rotation.x = 0.65;
+            weaponBlade.castShadow = true;
+            rightArmPivot.add(weaponBlade);
+        }
+
+        const leftLegPivot = new THREE.Group();
+        leftLegPivot.position.set(-0.24, 0.65, 0);
+        const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.65, 0.34), limbMat);
+        leftLeg.position.y = -0.32;
+        leftLeg.castShadow = true;
+        leftLegPivot.add(leftLeg);
+        root.add(leftLegPivot);
+
+        const rightLegPivot = new THREE.Group();
+        rightLegPivot.position.set(0.24, 0.65, 0);
+        const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.65, 0.34), limbMat);
+        rightLeg.position.y = -0.32;
+        rightLeg.castShadow = true;
+        rightLegPivot.add(rightLeg);
+        root.add(rightLegPivot);
+
+        scene.add(root);
+        return { root, torso, cape, head, leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot, weaponBlade };
+    }
+
+    const playerRig = createCharacterRig(0x2563eb, 0xfcd5b5, 0x1d4ed8, 1.0, true);
+    const playerMesh = playerRig.root;
+    playerMesh.position.set(0, 0, 0);
+
+    const allyRig = createCharacterRig(0x16a34a, 0xfde68a, 0x15803d, 0.92, false);
+    allyRig.root.position.set(2.2, 0, 2.2);
+    allyRig.root.visible = false;
+
+    // 환경 파티클
+    const pCount = 360;
+    const pPositions = new Float32Array(pCount * 3);
+    for (let i = 0; i < pCount; i++) {
+        pPositions[i * 3] = (Math.random() - 0.5) * 180;
+        pPositions[i * 3 + 1] = Math.random() * 14 + 0.5;
+        pPositions[i * 3 + 2] = (Math.random() - 0.5) * 180;
+    }
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
+    const pMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.28, transparent: true, opacity: 0.55 });
+    const envParticles = new THREE.Points(pGeo, pMat);
+    scene.add(envParticles);
+
+    // 광맥 (기존 + 신규 4개 지역 광맥)
+    const ores = [];
+    const oreConfigs = [
+        { x: -20, z: -20, color: 0x00ffff, yieldMin: 1, yieldMax: 2, name: '광산 광맥' },
+        { x: -28, z: -24, color: 0x00ffff, yieldMin: 1, yieldMax: 2, name: '광산 광맥' },
+        { x: 20,  z: -20, color: 0x81ecec, yieldMin: 1, yieldMax: 3, name: '설원 크리스탈' },
+        { x: 28,  z: -26, color: 0x81ecec, yieldMin: 1, yieldMax: 3, name: '설원 크리스탈' },
+        { x: -20, z: 20,  color: 0xff5722, yieldMin: 2, yieldMax: 4, name: '마그마 광맥' },
+        { x: -28, z: 26,  color: 0xff5722, yieldMin: 2, yieldMax: 4, name: '마그마 광맥' },
+        { x: 20,  z: 20,  color: 0x2980b9, yieldMin: 2, yieldMax: 3, name: '사막 사파이어 광맥' },
+        { x: 28,  z: 26,  color: 0x2980b9, yieldMin: 2, yieldMax: 3, name: '사막 사파이어 광맥' },
+        { x: -4,  z: -34, color: 0xa29bfe, yieldMin: 3, yieldMax: 5, name: '고대 유적 수정' },
+        { x: 4,   z: -34, color: 0xa29bfe, yieldMin: 3, yieldMax: 5, name: '고대 유적 수정' },
+        { x: 40,  z: -5,  color: 0x34d399, yieldMin: 2, yieldMax: 4, name: '에메랄드 수액 광맥' },
+        { x: -40, z: -5,  color: 0xfacc15, yieldMin: 3, yieldMax: 5, name: '썬더 쿼츠 광맥' },
+        { x: -4,  z: -55, color: 0xc084fc, yieldMin: 4, yieldMax: 6, name: '스타라이트 광맥' },
+        // 신규 4개 지역 광맥
+        { x: -6,  z: 50,  color: 0x67e8f9, yieldMin: 3, yieldMax: 5, name: '진주 수정 광맥' },
+        { x: 6,   z: 50,  color: 0x67e8f9, yieldMin: 3, yieldMax: 5, name: '진주 수정 광맥' },
+        { x: 52,  z: 44,  color: 0xf472b6, yieldMin: 3, yieldMax: 6, name: '발광 버섯석 광맥' },
+        { x: -52, z: 44,  color: 0xf87171, yieldMin: 3, yieldMax: 6, name: '흑요석 검광맥' },
+        { x: -5,  z: -80, color: 0xfef08a, yieldMin: 5, yieldMax: 8, name: '천공 성석 광맥' },
+        { x: 5,   z: -80, color: 0xfef08a, yieldMin: 5, yieldMax: 8, name: '천공 성석 광맥' }
+    ];
+    oreConfigs.forEach(cfg => {
+        const oreMesh = createBox(1.5, 1.5, 1.5, cfg.color, cfg.x, 0.75, cfg.z);
+        ores.push({ ...cfg, mesh: oreMesh, active: true });
+    });
+
+    // 몬스터 (기존 + 신규 4개 지역 몬스터)
+    const enemies = [];
+    const enemyConfigs = [
+        { name: '고블린 정찰병',           hp: 60,  atk: 8,  x: 9,   z: -5 },
+        { name: '광산 골렘 (보스)',         hp: 180, atk: 20, x: -27, z: -27 },
+        { name: '설원 늑대',               hp: 120, atk: 15, x: 20,  z: -27 },
+        { name: '빙하 거인 (설원 보스)',     hp: 240, atk: 24, x: 28,  z: -20 },
+        { name: '화염 도마뱀',             hp: 160, atk: 19, x: -20, z: 27 },
+        { name: '용암 드래곤 (화산 보스)',   hp: 320, atk: 30, x: -28, z: 20 },
+        { name: '사막 전갈',               hp: 150, atk: 18, x: 21,  z: 27 },
+        { name: '고대 스핑크스 (사막 보스)', hp: 290, atk: 27, x: 28,  z: 20 },
+        { name: '유적 수호자',             hp: 220, atk: 25, x: -5,  z: -40 },
+        { name: '타락한 군주 (유적 보스)',   hp: 380, atk: 34, x: 5,   z: -40 },
+        { name: '숲의 정령수',             hp: 190, atk: 22, x: 46,  z: -4 },
+        { name: '고대 드루이드 (숲 보스)',   hp: 350, atk: 31, x: 48,  z: 4 },
+        { name: '폭풍 와이번',             hp: 250, atk: 28, x: -46, z: -4 },
+        { name: '뇌신 골렘 (고원 보스)',     hp: 410, atk: 36, x: -48, z: 4 },
+        { name: '심연의 추적자',           hp: 330, atk: 33, x: -5,  z: -62 },
+        { name: '별빛 군주 (심연 보스)',     hp: 520, atk: 42, x: 5,   z: -62 },
+        // 신규 4개 지역 몬스터
+        { name: '산호 게 전사',             hp: 260, atk: 27, x: -5,  z: 57 },
+        { name: '심해 크라켄 (해안 보스)',   hp: 440, atk: 37, x: 5,   z: 57 },
+        { name: '포자 거수',               hp: 310, atk: 32, x: 58,  z: 51 },
+        { name: '버섯 여왕 (군락 보스)',     hp: 480, atk: 40, x: 60,  z: 45 },
+        { name: '협곡 약탈자',             hp: 340, atk: 34, x: -58, z: 51 },
+        { name: '검의 망령 (협곡 보스)',     hp: 500, atk: 41, x: -60, z: 45 },
+        { name: '천공 수호기',             hp: 460, atk: 39, x: -5,  z: -87 },
+        { name: '창공의 신 (최종 보스)',     hp: 680, atk: 48, x: 5,   z: -87 }
+    ];
+    enemyConfigs.forEach(cfg => {
+        const eMesh = createBox(1.4, 2.2, 1.4, 0xf85149, cfg.x, 1.1, cfg.z);
+        enemies.push({ ...cfg, maxHp: cfg.hp, mesh: eMesh, alive: true });
+    });
+
+    // --- 5. 뽑기·도감·대장간·지역이동 UI ---
+    function rollGrade() {
+        const total = Object.values(GRADE_CONFIG).reduce((acc, g) => acc + g.weight, 0);
+        let r = Math.random() * total;
+        for (const [grade, cfg] of Object.entries(GRADE_CONFIG)) {
+            if (r < cfg.weight) return grade;
+            r -= cfg.weight;
+        }
+        return 'N';
+    }
+
+    function pullGacha(costType) {
+        if (state.inBattle) return;
+        if (costType === 'gold') {
+            if (state.gold < 50) return log('❌ 골드가 부족합니다! (50G 필요)');
+            state.gold -= 50;
+        } else {
+            if (state.ore < 2) return log('❌ 광석이 부족합니다! (광석 2개 필요)');
+            state.ore -= 2;
+        }
+
+        const rolledGrade = rollGrade();
+        const pool = ALLY_TEMPLATES.filter(a => a.grade === rolledGrade);
+        const picked = pool[Math.floor(Math.random() * pool.length)];
+
+        const isNew = !ownedAllies[picked.id];
+        const nextCount = isNew ? 1 : ownedAllies[picked.id].count + 1;
+        const st = computeAllyStats(picked, nextCount);
+        ownedAllies[picked.id] = {
+            ...picked,
+            count: nextCount,
+            atk: st.atk,
+            maxHp: st.maxHp,
+            hp: st.maxHp,
+            healBonus: st.healBonus
+        };
+
+        if (!state.activeAllyId) setActiveAlly(picked.id);
+        updateHUD();
+        renderRoster();
+
+        const curAlly = ownedAllies[picked.id];
+        document.getElementById('gacha-result-content').innerHTML = `
+            <div class="grade-${picked.grade}" style="font-size:22px; font-weight:bold;">[${picked.grade} 등급]</div>
+            <div style="font-size:24px; font-weight:bold; margin:8px 0;">${picked.name}</div>
+            <div style="color:#8b949e; margin-bottom:10px;">역할: ${picked.role} | 보유 ${curAlly.count}명 (돌파 +${curAlly.count - 1})</div>
+            <div>공격력: <b>${curAlly.atk}</b> | 최대 HP: <b>${curAlly.maxHp}</b></div>
+            <div style="margin-top:10px; color:#3fb950; font-weight:bold;">
+                ${isNew ? '✨ 신규 동료 획득!' : '🔥 한계돌파 달성! 능력치가 강화되었습니다.'}
+            </div>
+            <button onclick="setActiveAlly(${picked.id}); closeModal('gacha-modal');" style="margin-top:14px; background:#238636;">
+                즉시 출전시키기
+            </button>
+        `;
+        document.getElementById('gacha-modal').style.display = 'flex';
+        log(`🎲 [${picked.grade}] ${picked.name} 소환!`);
+    }
+
+    function openWarpModal() {
+        const grid = document.getElementById('warp-grid');
+        grid.innerHTML = '';
+        REGIONS.forEach(reg => {
+            const div = document.createElement('div');
+            div.className = 'item-card';
+            div.innerHTML = `
+                <div>
+                    <div style="font-weight:bold; font-size:14px;">${reg.name}</div>
+                    <div style="color:#c9d1d9; font-size:12px; margin:4px 0;">${reg.desc}</div>
+                    <div style="color:#8b949e; font-size:11px;">좌표: (${reg.x}, ${reg.z})</div>
+                </div>
+                <div style="margin-top:8px;">
+                    <button onclick="warpToRegion(${reg.x}, ${reg.z}, '${reg.name}')" style="width:100%; padding:6px; font-size:12px; background:#0f766e;">
+                        이동하기
+                    </button>
+                </div>
+            `;
+            grid.appendChild(div);
+        });
+        document.getElementById('warp-modal').style.display = 'flex';
+    }
+
+    function warpToRegion(x, z, name) {
+        playerMesh.position.set(x, 0, z);
+        playerVel.set(0, 0, 0);
+        const curAlly = getActiveAlly();
+        if (curAlly && allyRig.root.visible) {
+            allyRig.root.position.set(x - 1.8, 0, z + 1.8);
+        }
+        closeModal('warp-modal');
+        updateRegionAtmosphere(name);
+        log(`🧭 [${name}] 지역으로 이동했습니다.`);
+    }
+
+    function openRosterModal() {
+        renderRoster();
+        document.getElementById('roster-modal').style.display = 'flex';
+    }
+
+    function openWeaponModal() {
+        renderWeapons();
+        document.getElementById('weapon-modal').style.display = 'flex';
+    }
+
+    function closeModal(id) {
+        document.getElementById(id).style.display = 'none';
+    }
+
+    function renderRoster() {
+        const grid = document.getElementById('roster-grid');
+        grid.innerHTML = '';
+        ALLY_TEMPLATES.forEach(tpl => {
+            const owned = ownedAllies[tpl.id];
+            const st = computeAllyStats(tpl, owned ? owned.count : 1);
+            const isActive = state.activeAllyId === tpl.id;
+            const div = document.createElement('div');
+            div.className = `item-card ${isActive ? 'active-card' : ''}`;
+            div.style.opacity = owned ? '1' : '0.55';
+            div.innerHTML = `
+                <div>
+                    <div class="grade-${tpl.grade}" style="font-weight:bold;">${tpl.grade} · ${tpl.role}</div>
+                    <div style="font-weight:bold; font-size:14px; margin:3px 0;">${tpl.name}</div>
+                    <div style="color:#c9d1d9;">ATK ${st.atk} · HP ${st.maxHp}</div>
+                    <div style="color:#ffd700; font-size:11.5px; margin-top:2px;">
+                        ${owned ? `보유중 (돌파 +${owned.count - 1})` : '미보유'}
+                    </div>
+                </div>
+                <div style="margin-top:8px;">
+                    ${owned
+                        ? `<button onclick="setActiveAlly(${tpl.id})" style="width:100%; padding:6px; font-size:12px; background:${isActive ? '#238636' : '#1f6feb'};">
+                            ${isActive ? '✅ 출전 중' : '출전 편성'}
+                           </button>`
+                        : `<button disabled style="width:100%; padding:6px; font-size:12px;">미보유</button>`
+                    }
+                </div>
+            `;
+            grid.appendChild(div);
+        });
+    }
+
+    function renderWeapons() {
+        const grid = document.getElementById('weapon-grid');
+        grid.innerHTML = '';
+        WEAPON_TEMPLATES.forEach(tpl => {
+            const owned = ownedWeapons[tpl.id];
+            const isEquipped = state.equippedWeaponId === tpl.id;
+            const curAtk = owned ? getWeaponAtk(owned) : tpl.atk;
+            const enhOre = owned ? 2 + Math.floor(owned.level / 2) : 0;
+            const enhGold = owned ? 40 + owned.level * 25 : 0;
+
+            const div = document.createElement('div');
+            div.className = `item-card ${isEquipped ? 'active-card' : ''}`;
+            div.innerHTML = `
+                <div>
+                    <div class="grade-${tpl.grade}" style="font-weight:bold;">${tpl.grade} 등급 무기</div>
+                    <div style="font-weight:bold; font-size:14px; margin:3px 0;">
+                        ${tpl.name} ${owned ? `<span style="color:#79c0ff;">+${owned.level}</span>` : ''}
+                    </div>
+                    <div style="color:#c9d1d9;">무기 ATK <b>${curAtk}</b> · 치명 <b>${Math.round(tpl.crit * 100)}%</b></div>
+                    <div style="color:#8b949e; font-size:11.5px;">명중 ${Math.round(tpl.acc * 100)}% · 스킬 ${tpl.skillMult}배</div>
+                </div>
+                <div style="margin-top:8px; display:flex; gap:6px; flex-direction:column;">
+                    ${!owned
+                        ? `<button onclick="craftWeapon(${tpl.id})" style="width:100%; padding:6px; font-size:12px; background:#b45309;">
+                            제작 (광석 ${tpl.craftOre} · ${tpl.craftGold}G)
+                           </button>`
+                        : `<div style="display:flex; gap:6px;">
+                            <button onclick="equipWeapon(${tpl.id})" style="flex:1; padding:6px; font-size:12px; background:${isEquipped ? '#238636' : '#1f6feb'};">
+                                ${isEquipped ? '✅ 장착중' : '장착'}
+                            </button>
+                            <button onclick="enhanceWeapon(${tpl.id})" style="flex:1; padding:6px; font-size:11.5px; background:#6e40c9;">
+                                강화 (${enhOre}광·${enhGold}G)
+                            </button>
+                           </div>`
+                    }
+                </div>
+            `;
+            grid.appendChild(div);
+        });
+    }
+
+    // --- 6. 13개 지역 판별 & HUD ---
+    function detectRegion(x, z) {
+        if (z < -70 && Math.abs(x) < 18) return '👑 하늘 신전 성소';
+        if (z < -47 && Math.abs(x) < 16) return '🌌 별빛 심연';
+        if (z < -23 && Math.abs(x) < 15) return '🏛️ 고대 유적';
+        if (z > 40 && Math.abs(x) < 18) return '🌊 푸른 산호 해안';
+        if (x > 40 && z > 32) return '🍄 환상의 버섯 군락';
+        if (x < -40 && z > 32) return '🗡️ 망각의 칼날 협곡';
+        if (x > 30 && Math.abs(z) < 15) return '🌲 심연의 숲';
+        if (x < -30 && Math.abs(z) < 15) return '⚡ 천둥 고원';
+        if (x < -9 && z < -9) return '⛏️ 어두운 광산';
+        if (x > 9 && z < -9) return '❄️ 설원 지대';
+        if (x < -9 && z > 9) return '🔥 화산 지대';
+        if (x > 9 && z > 9) return '🏜️ 황금 사막';
+        return '🌿 시작의 초원';
+    }
+
+    function updateRegionAtmosphere(newRegion) {
+        if (state.region === newRegion) return;
+        state.region = newRegion;
+        document.getElementById('current-region').innerText = `📍 ${newRegion}`;
+        log(`🌍 [${newRegion}] 지역에 도달했습니다.`);
+    }
+
+    function log(msg) {
+        const box = document.getElementById('log-box');
+        box.innerHTML = `<div>> ${msg}</div>` + box.innerHTML;
+    }
+
+    function updateHUD() {
+        const p = state.player;
+        const w = getEquippedWeapon();
+        const totalAtk = getTotalPlayerAtk();
+
+        document.getElementById('p-hp').innerText = `${p.hp} / ${p.maxHp}`;
+        document.getElementById('p-hp-bar').style.width = `${Math.max(0, (p.hp / p.maxHp) * 100)}%`;
+        document.getElementById('p-atk').innerText = totalAtk;
+        document.getElementById('w-name').innerHTML = `<span class="grade-${w.grade}">[${w.grade}]</span> ${w.name} +${w.level}`;
+        document.getElementById('p-stm').innerText = `${Math.round(p.stamina)} / ${p.maxStamina}`;
+        document.getElementById('p-stm-bar').style.width = `${Math.max(0, (p.stamina / p.maxStamina) * 100)}%`;
+        document.getElementById('ore-count').innerText = state.ore;
+        document.getElementById('gold-count').innerText = state.gold;
+        document.getElementById('owned-count').innerText = Object.keys(ownedAllies).length;
+
+        const ally = getActiveAlly();
+        if (ally) {
+            document.getElementById('a-name').innerHTML = `<span class="grade-${ally.grade}">[${ally.grade}]</span> ${ally.name}`;
+            document.getElementById('a-stats').style.display = 'inline';
+            document.getElementById('a-hp').innerText = `${ally.hp}/${ally.maxHp}`;
+            document.getElementById('a-atk').innerText = ally.atk;
+        } else {
+            document.getElementById('a-name').innerText = '없음';
+            document.getElementById('a-stats').style.display = 'none';
+        }
+    }
+
+    // --- 7. 조작 & 채굴 ---
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+        keys[e.code] = true;
+        if (e.code === 'Space' && !state.inBattle) {
+            e.preventDefault();
+            triggerInteraction();
+        }
+    });
+    window.addEventListener('keyup', (e) => keys[e.code] = false);
+
+    function checkProximity() {
+        if (state.inBattle) return;
+        const pPos = playerMesh.position;
+        const prompt = document.getElementById('interaction-prompt');
+        state.currentTarget = null;
+
+        for (let ore of ores) {
+            if (ore.active && pPos.distanceTo(ore.mesh.position) < 3.2) {
+                state.currentTarget = { type: 'ore', obj: ore };
+                prompt.innerText = `[Space] ${ore.name} 채굴 (스테미나 12 소모)`;
+                prompt.style.display = 'inline-block';
+                return;
+            }
+        }
+
+        for (let enemy of enemies) {
+            if (enemy.alive && pPos.distanceTo(enemy.mesh.position) < 3.6) {
+                state.currentTarget = { type: 'enemy', obj: enemy };
+                prompt.innerText = `[Space] ${enemy.name} 교전`;
+                prompt.style.display = 'inline-block';
+                return;
+            }
+        }
+
+        prompt.style.display = 'none';
+    }
+
+    function triggerInteraction() {
+        if (!state.currentTarget) return;
+
+        if (state.currentTarget.type === 'ore') {
+            const ore = state.currentTarget.obj;
+            const stmCost = 12;
+            const lowStamina = state.player.stamina < stmCost;
+            state.player.stamina = Math.max(0, state.player.stamina - stmCost);
+
+            ore.active = false;
+            ore.mesh.visible = false;
+            const baseGain = Math.floor(Math.random() * (ore.yieldMax - ore.yieldMin + 1)) + ore.yieldMin;
+            const gained = lowStamina ? Math.max(1, baseGain - 1) : baseGain;
+            state.ore += gained;
+            log(`⛏️ [${ore.name}] 채굴 ${gained}개 획득${lowStamina ? ' (스테미나 부족 패널티)' : ''}!`);
+            updateHUD();
+
+            setTimeout(() => {
+                ore.active = true;
+                ore.mesh.visible = true;
+            }, 10000);
+        } else if (state.currentTarget.type === 'enemy') {
+            startBattle(state.currentTarget.obj);
+        }
+    }
+
+    function restAtCamp() {
+        if (state.gold >= 20) {
+            state.gold -= 20;
+            state.player.hp = state.player.maxHp;
+            state.player.stamina = state.player.maxStamina;
+            const ally = getActiveAlly();
+            if (ally) ally.hp = ally.maxHp;
+            log('⛺ 20G를 지불하고 휴식하여 HP와 스테미나를 모두 회복했습니다.');
+            updateHUD();
+        } else {
+            log('❌ 골드가 부족합니다! (20G 필요)');
+        }
+    }
+
+    // --- 8. 턴제 전투 ---
+    function flashCombatant(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.add('hit');
+        setTimeout(() => el.classList.remove('hit'), 180);
+    }
+
+    function startBattle(enemyObj) {
+        state.inBattle = true;
+        state.enemy = enemyObj;
+        state.player.guarding = false;
+        const w = getEquippedWeapon();
+        document.getElementById('guard-tag').innerText = '';
+        document.getElementById('interaction-prompt').style.display = 'none';
+        document.getElementById('battle-screen').style.display = 'flex';
+        document.getElementById('battle-title').innerText = `⚔️ [${state.region}] ${enemyObj.name} · 무기: ${w.name} +${w.level}`;
+        document.getElementById('b-e-name').innerText = enemyObj.name;
+
+        const ally = getActiveAlly();
+        if (ally && ally.hp > 0) {
+            document.getElementById('b-ally-box').style.display = 'block';
+            document.getElementById('b-a-avatar').innerText = ally.grade;
+            document.getElementById('b-a-name').innerText = ally.name;
+        } else {
+            document.getElementById('b-ally-box').style.display = 'none';
+        }
+
+        updateBattleUI();
+        setBattleLog('당신의 턴입니다! 행동을 선택하세요.');
+        toggleBattleButtons(true);
+    }
+
+    function updateBattleUI() {
+        document.getElementById('b-p-hp').innerText = `${state.player.hp} / ${state.player.maxHp}`;
+        document.getElementById('b-e-hp').innerText = `${Math.max(0, state.enemy.hp)} / ${state.enemy.maxHp}`;
+        document.getElementById('guard-tag').innerText = state.player.guarding ? '[방어중]' : '';
+        const ally = getActiveAlly();
+        if (ally) document.getElementById('b-a-hp').innerText = `${Math.max(0, ally.hp)} / ${ally.maxHp}`;
+        updateHUD();
+    }
+
+    function setBattleLog(text) {
+        document.getElementById('battle-log').innerText = text;
+    }
+
+    function toggleBattleButtons(enable) {
+        document.querySelectorAll('#battle-buttons button').forEach(b => b.disabled = !enable);
+    }
+
+    function calcDamage(baseAtk, mult = 1.0, accuracy = 0.92, critChance = 0.2) {
+        if (Math.random() > accuracy) return { miss: true, crit: false, dmg: 0 };
+        const jitter = 0.9 + Math.random() * 0.2;
+        const crit = Math.random() < critChance;
+        const dmg = Math.max(1, Math.round(baseAtk * mult * jitter * (crit ? 1.5 : 1.0)));
+        return { miss: false, crit, dmg };
+    }
+
+    function playerAction(type) {
+        toggleBattleButtons(false);
+        state.player.guarding = false;
+        const ally = getActiveAlly();
+        const w = getEquippedWeapon();
+        const totalAtk = getTotalPlayerAtk();
+
+        if (type === 'attack') {
+            const res = calcDamage(totalAtk, 1.0, w.acc, w.crit);
+            if (res.miss) {
+                setBattleLog(`💨 [${w.name}] 공격이 빗나갔습니다!`);
+            } else {
+                state.enemy.hp -= res.dmg;
+                flashCombatant('c-enemy');
+                setBattleLog(`🗡️ [${w.name}] 공격! ${res.crit ? '치명타 ' : ''}${res.dmg} 피해!`);
+            }
+        } else if (type === 'skill') {
+            if (state.ore < 1) {
+                setBattleLog('❌ 광석이 부족합니다!');
+                toggleBattleButtons(true);
+                return;
+            }
+            state.ore -= 1;
+            const res = calcDamage(totalAtk, w.skillMult, Math.min(0.99, w.acc + 0.03), Math.min(0.65, w.crit + 0.08));
+            state.enemy.hp -= res.dmg;
+            flashCombatant('c-enemy');
+            setBattleLog(`🔥 [${w.name}] 스킬 발동 (${w.skillMult}배)! ${res.crit ? '극대 ' : ''}${res.dmg} 피해!`);
+        } else if (type === 'guard') {
+            state.player.guarding = true;
+            setBattleLog(`🛡️ 방어 태세를 갖췄습니다! 이번 적 공격의 피해를 65% 줄입니다.`);
+        } else if (type === 'heal') {
+            const bonus = (ally && ally.hp > 0) ? ally.healBonus : 0;
+            state.player.hp = Math.min(state.player.maxHp, state.player.hp + 30 + bonus);
+            if (ally && ally.hp > 0) ally.hp = Math.min(ally.maxHp, ally.hp + 20 + bonus);
+            setBattleLog(`💚 응급 치료 완료! (동료 보너스 +${bonus})`);
+        }
+
+        updateBattleUI();
+        if (state.enemy.hp <= 0) return setTimeout(winBattle, 850);
+
+        setTimeout(() => {
+            const curAlly = getActiveAlly();
+            if (curAlly && curAlly.hp > 0) {
+                const aRes = calcDamage(curAlly.atk, 1.0, 0.94, 0.18);
+                if (!aRes.miss) {
+                    state.enemy.hp -= aRes.dmg;
+                    flashCombatant('c-enemy');
+                }
+                if (curAlly.role === '치유형') {
+                    const hAmt = Math.round(curAlly.healBonus * 0.65);
+                    state.player.hp = Math.min(state.player.maxHp, state.player.hp + hAmt);
+                    setBattleLog(`✨ [${curAlly.grade}] ${curAlly.name}: ${aRes.miss ? '빗나감' : aRes.dmg + ' 피해'} & 아군 ${hAmt} 치유!`);
+                } else {
+                    setBattleLog(`⚡ [${curAlly.grade}] ${curAlly.name}: ${aRes.miss ? '지원 빗나감' : aRes.dmg + ' 추가 피해'}!`);
+                }
+                updateBattleUI();
+                if (state.enemy.hp <= 0) return setTimeout(winBattle, 850);
+            }
+            setTimeout(enemyTurn, 850);
+        }, 850);
+    }
+
+    function enemyTurn() {
+        const eRes = calcDamage(state.enemy.atk, 1.0, 0.88, 0.15);
+        const curAlly = getActiveAlly();
+
+        if (eRes.miss) {
+            setBattleLog(`🌀 ${state.enemy.name}의 공격을 피했습니다!`);
+        } else if (curAlly && curAlly.hp > 0 && Math.random() < 0.42) {
+            curAlly.hp = Math.max(0, curAlly.hp - eRes.dmg);
+            flashCombatant('b-ally-box');
+            setBattleLog(`💥 ${state.enemy.name} 공격! 동료 ${curAlly.name}이(가) ${eRes.dmg} 피해!`);
+        } else {
+            const finalDmg = state.player.guarding ? Math.max(1, Math.round(eRes.dmg * 0.35)) : eRes.dmg;
+            state.player.hp = Math.max(0, state.player.hp - finalDmg);
+            flashCombatant('c-player');
+            setBattleLog(`💥 ${state.enemy.name} 공격! 주인공 ${finalDmg} 피해${state.player.guarding ? ' (방어 경감)' : ''}!`);
+        }
+
+        state.player.guarding = false;
+        updateBattleUI();
+
+        if (state.player.hp <= 0) {
+            return setTimeout(() => {
+                alert('쓰러졌습니다... 시작의 초원에서 회복 후 부활합니다.');
+                state.player.hp = state.player.maxHp;
+                state.player.stamina = state.player.maxStamina;
+                if (curAlly) curAlly.hp = curAlly.maxHp;
+                playerMesh.position.set(0, 0, 0);
+                playerVel.set(0, 0, 0);
+                endBattle();
+            }, 850);
+        }
+
+        setTimeout(() => {
+            setBattleLog('당신의 턴입니다! 행동을 선택하세요.');
+            toggleBattleButtons(true);
+        }, 850);
+    }
+
+    function winBattle() {
+        const rewardGold = Math.round(state.enemy.maxHp * 0.72);
+        state.gold += rewardGold;
+        state.enemy.alive = false;
+        state.enemy.mesh.visible = false;
+        log(`🏆 ${state.enemy.name} 처치! ${rewardGold}G 획득.`);
+        endBattle();
+    }
+
+    function endBattle() {
+        state.inBattle = false;
+        document.getElementById('battle-screen').style.display = 'none';
+        updateHUD();
+    }
+
+    // --- 9. 메인 루프 (캐릭터 팔·다리 애니메이션 포함) ---
+    function updateDayNightCycle(dt) {
+        state.timeOfDay = (state.timeOfDay + dt * 0.012) % 1;
+        const sunAngle = state.timeOfDay * Math.PI * 2;
+        dirLight.position.set(Math.cos(sunAngle) * 45, Math.max(6, Math.sin(sunAngle) * 48), 26);
+
+        let label = '☀️ 낮';
+        let skyHex = 0x79b8ff;
+        let lightInt = 1.05;
+
+        if (state.timeOfDay >= 0.45 && state.timeOfDay < 0.62) {
+            label = '🌅 노을';
+            skyHex = 0xe07a5f;
+            lightInt = 0.8;
+        } else if (state.timeOfDay >= 0.62) {
+            label = '🌙 밤';
+            skyHex = 0x162238;
+            lightInt = 0.45;
+        }
+
+        document.getElementById('time-badge').innerText = label;
+        dirLight.intensity = lightInt;
+        scene.background.setHex(skyHex);
+        scene.fog.color.setHex(skyHex);
+    }
+
+    function animateLimbs(rig, speedRatio, timeSec) {
+        const swing = Math.sin(timeSec * 11) * 0.65 * speedRatio;
+        rig.leftArmPivot.rotation.x = swing;
+        rig.rightArmPivot.rotation.x = -swing * 0.8;
+        rig.leftLegPivot.rotation.x = -swing;
+        rig.rightLegPivot.rotation.x = swing;
+        rig.root.position.y = Math.abs(Math.sin(timeSec * 11)) * 0.08 * speedRatio;
+    }
+
+    let lastTime = performance.now();
+    function animate(now = performance.now()) {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        const timeSec = now * 0.001;
+
+        updateDayNightCycle(dt);
+
+        if (!state.inBattle) {
+            const input = new THREE.Vector3();
+            if (keys['KeyW'] || keys['ArrowUp']) input.z -= 1;
+            if (keys['KeyS'] || keys['ArrowDown']) input.z += 1;
+            if (keys['KeyA'] || keys['ArrowLeft']) input.x -= 1;
+            if (keys['KeyD'] || keys['ArrowRight']) input.x += 1;
+
+            const isMoving = input.lengthSq() > 0;
+            const wantsSprint = (keys['ShiftLeft'] || keys['ShiftRight']) && isMoving && state.player.stamina > 2;
+
+            if (wantsSprint) {
+                state.player.stamina = Math.max(0, state.player.stamina - 22 * dt);
+            } else {
+                state.player.stamina = Math.min(state.player.maxStamina, state.player.stamina + (isMoving ? 6 : 16) * dt);
+            }
+
+            if (isMoving) {
+                input.normalize();
+                const targetSpeed = wantsSprint ? 17.5 : 11.0;
+                playerVel.x = THREE.MathUtils.lerp(playerVel.x, input.x * targetSpeed, 10 * dt);
+                playerVel.z = THREE.MathUtils.lerp(playerVel.z, input.z * targetSpeed, 10 * dt);
+                playerMesh.rotation.y = Math.atan2(playerVel.x, playerVel.z);
+            } else {
+                playerVel.x = THREE.MathUtils.lerp(playerVel.x, 0, 12 * dt);
+                playerVel.z = THREE.MathUtils.lerp(playerVel.z, 0, 12 * dt);
+            }
+
+            playerMesh.position.x = THREE.MathUtils.clamp(playerMesh.position.x + playerVel.x * dt, -108, 108);
+            playerMesh.position.z = THREE.MathUtils.clamp(playerMesh.position.z + playerVel.z * dt, -108, 108);
+
+            const moveSpeed = Math.hypot(playerVel.x, playerVel.z);
+            animateLimbs(playerRig, Math.min(1.4, moveSpeed / 11), timeSec);
+
+            updateRegionAtmosphere(detectRegion(playerMesh.position.x, playerMesh.position.z));
+
+            const curAlly = getActiveAlly();
+            if (curAlly && allyRig.root.visible) {
+                const offset = new THREE.Vector3(-1.9, 0, 1.9).applyAxisAngle(new THREE.Vector3(0, 1, 0), playerMesh.rotation.y);
+                const targetPos = new THREE.Vector3(playerMesh.position.x + offset.x, 0, playerMesh.position.z + offset.z);
+                const prevX = allyRig.root.position.x;
+                const prevZ = allyRig.root.position.z;
+                allyRig.root.position.lerp(targetPos, 5.5 * dt);
+                allyRig.root.rotation.y = playerMesh.rotation.y;
+                const allyDist = Math.hypot(allyRig.root.position.x - prevX, allyRig.root.position.z - prevZ) / Math.max(0.001, dt);
+                animateLimbs(allyRig, Math.min(1.2, allyDist / 10), timeSec + 1.2);
+            }
+
+            ores.forEach(o => {
+                if (o.active) {
+                    o.mesh.rotation.y += 1.2 * dt;
+                    o.mesh.position.y = 0.75 + Math.sin(now * 0.003 + o.x) * 0.08;
+                }
+            });
+
+            checkProximity();
+            updateHUD();
+        }
+
+        const posAttr = envParticles.geometry.attributes.position;
+        for (let i = 0; i < pCount; i++) {
+            let py = posAttr.getY(i) - 1.2 * dt;
+            if (py < 0.3) py = 14;
+            posAttr.setY(i, py);
+        }
+        posAttr.needsUpdate = true;
+
+        camera.position.lerp(new THREE.Vector3(playerMesh.position.x, playerMesh.position.y + 12.5, playerMesh.position.z + 14.5), 6 * dt);
+        camera.lookAt(playerMesh.position.x, playerMesh.position.y + 1.2, playerMesh.position.z);
+
+        renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    updateHUD();
+    renderRoster();
+    renderWeapons();
+    animate();
+</script>
+
+</body>
+</html>

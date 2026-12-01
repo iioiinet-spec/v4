@@ -1,0 +1,463 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>클릭 속도 테스터</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: one centered column. Header, mode tabs, duration chips, live stats, a large press pad, then result and per-duration records. */
+:root {
+  --bg: #EEF1F5;
+  --surface: #FFFFFF;
+  --surface2: #E3E8EF;
+  --fg: #141A24;
+  --muted: #5A6577;
+  --line: #C9D1DD;
+  --accent: #2A55F5;
+  --accent-fg: #FFFFFF;
+  --hit: #D9E2FF;
+  --good: #12805C;
+  --font-body: "Noto Sans KR", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-num: "Space Grotesk", "Noto Sans KR", system-ui, -apple-system, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0F141B;
+    --surface: #171E28;
+    --surface2: #212A37;
+    --fg: #E8EDF5;
+    --muted: #93A0B4;
+    --line: #2D3848;
+    --accent: #7E9BFF;
+    --accent-fg: #0F141B;
+    --hit: #26365E;
+    --good: #4FD1A1;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0F141B;
+  --surface: #171E28;
+  --surface2: #212A37;
+  --fg: #E8EDF5;
+  --muted: #93A0B4;
+  --line: #2D3848;
+  --accent: #7E9BFF;
+  --accent-fg: #0F141B;
+  --hit: #26365E;
+  --good: #4FD1A1;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.55 var(--font-body);
+  padding-block: 24px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+h1 { font: 700 1.6rem/1.2 var(--font-num); margin: 0 0 4px; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); }
+button { font-family: inherit; }
+button:focus-visible, .pad:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--surface2); border-radius: 10px; }
+.tab { border: 0; background: transparent; color: var(--muted); font-weight: 500; font-size: .95rem; padding: 10px 12px; border-radius: 7px; cursor: pointer; }
+.tab[aria-selected="true"] { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgba(0, 0, 0, .15); }
+
+.durs { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 999px; padding: 6px 14px; font-size: .9rem; cursor: pointer; font-variant-numeric: tabular-nums; }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 700; }
+
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.stat b { display: block; font: 700 1.6rem/1.15 var(--font-num); font-variant-numeric: tabular-nums; }
+.stat span { font-size: .75rem; color: var(--muted); letter-spacing: .04em; }
+
+.pad {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  min-height: 300px; padding: 24px; text-align: center;
+  border: 2px dashed var(--line); border-radius: 14px; background: var(--surface);
+  cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: manipulation; outline: none;
+}
+.pad[data-phase="run"] { border-style: solid; border-color: var(--accent); }
+.pad .big { font: 700 clamp(2.6rem, 11vw, 4.2rem)/1 var(--font-num); font-variant-numeric: tabular-nums; }
+.pad[data-phase="idle"] .big, .pad[data-phase="done"] .big { font: 700 1.5rem/1.3 var(--font-body); }
+.pad .sub { color: var(--muted); font-size: .9rem; max-width: 36ch; text-wrap: balance; }
+@keyframes hitA { from { background: var(--hit); } to { background: var(--surface); } }
+@keyframes hitB { from { background: var(--hit); } to { background: var(--surface); } }
+.pad.hitA { animation: hitA .18s ease-out; }
+.pad.hitB { animation: hitB .18s ease-out; }
+
+.key {
+  display: none; width: min(100%, 360px); height: 76px; place-items: center; border-radius: 12px;
+  background: var(--surface2); border: 1px solid var(--line); box-shadow: 0 6px 0 var(--line);
+  font: 700 .85rem var(--font-num); letter-spacing: .3em; color: var(--muted);
+  transition: transform .05s, box-shadow .05s, background .05s;
+}
+.pad[data-mode="space"] .key { display: grid; }
+.key.down { transform: translateY(5px); box-shadow: 0 1px 0 var(--line); background: var(--hit); color: var(--fg); }
+
+.result { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.rhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; }
+.score { font: 700 3rem/1 var(--font-num); font-variant-numeric: tabular-nums; }
+.score small { font-size: 1rem; font-weight: 500; color: var(--muted); }
+.grade { padding: 3px 10px; border-radius: 999px; background: var(--surface2); font-size: .85rem; }
+.note { margin: 0; color: var(--muted); }
+.note.record { color: var(--good); font-weight: 700; }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.facts div { min-width: 0; }
+.facts span { display: block; font-size: .75rem; color: var(--muted); }
+.facts b { font: 700 1.25rem/1.3 var(--font-num); font-variant-numeric: tabular-nums; }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .bar { fill: var(--accent); }
+.chart .ax { fill: var(--muted); font: 11px var(--font-num); }
+.cap { margin: 0; font-size: .8rem; color: var(--muted); }
+.again { align-self: flex-start; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg); font-weight: 700; padding: 9px 18px; border-radius: 8px; cursor: pointer; }
+
+.records h2 { font-size: .85rem; font-weight: 500; color: var(--muted); margin: 0 0 8px; }
+.rec-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.rec { border: 1px solid var(--line); border-radius: 8px; padding: 8px 4px; text-align: center; min-width: 0; background: var(--surface); }
+.rec[data-on="true"] { border-color: var(--accent); }
+.rec span { display: block; font-size: .72rem; color: var(--muted); }
+.rec b { font: 700 .95rem/1.4 var(--font-num); font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pad.hitA, .pad.hitB { animation: none; }
+  .key { transition: none; }
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>클릭 속도 테스터</h1>
+    <p>마우스 클릭과 스페이스바 입력을 초당 횟수(CPS)로 재요.</p>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="측정 방식">
+    <button class="tab" type="button" role="tab" id="tab-mouse" data-mode="mouse" aria-selected="true">마우스 CPS</button>
+    <button class="tab" type="button" role="tab" id="tab-space" data-mode="space" aria-selected="false">스페이스바</button>
+  </div>
+
+  <div class="durs" id="durs" role="group" aria-label="측정 시간"></div>
+
+  <div class="stats">
+    <div class="stat"><b id="s-time">10.00</b><span>남은 시간(초)</span></div>
+    <div class="stat"><b id="s-count">0</b><span>횟수</span></div>
+    <div class="stat"><b id="s-cps">—</b><span>현재 CPS</span></div>
+  </div>
+
+  <div class="pad" id="pad" tabindex="0" role="button" data-mode="mouse" data-phase="idle">
+    <div class="key" id="key" aria-hidden="true">SPACE</div>
+    <div class="big" id="big"></div>
+    <div class="sub" id="sub"></div>
+  </div>
+
+  <section class="result" id="result" hidden aria-live="polite">
+    <div class="rhead">
+      <div class="score"><span id="r-cps">0.00</span> <small>CPS</small></div>
+      <span class="grade" id="r-grade"></span>
+    </div>
+    <p class="note" id="r-note"></p>
+    <div class="facts">
+      <div><span>총 횟수</span><b id="r-total">0</b></div>
+      <div><span>최고 1초 구간</span><b id="r-peak">0</b></div>
+      <div><span>측정 시간</span><b id="r-dur">0초</b></div>
+    </div>
+    <div class="chart"><svg id="chart" viewBox="0 0 420 150" role="img" aria-label="구간별 횟수 막대그래프"></svg></div>
+    <p class="cap" id="r-cap"></p>
+    <button class="again" id="again" type="button">다시 하기</button>
+  </section>
+
+  <section class="records">
+    <h2 id="rec-title">최고 기록 (CPS)</h2>
+    <div class="rec-grid" id="rec-grid"></div>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var DURS = [1, 5, 10, 30, 60];
+  var STORE = 'click-speed-tester-best-v1';
+  var COPY = {
+    mouse: {
+      prompt: '여기를 클릭하세요',
+      hint: function (d) { return '첫 클릭에서 ' + d + '초 타이머가 시작돼요'; },
+      run: '계속 클릭하세요',
+      title: '최고 기록 (마우스, CPS)'
+    },
+    space: {
+      prompt: '스페이스바를 누르세요',
+      hint: function (d) { return '첫 입력에서 ' + d + '초 타이머가 시작돼요. 입력이 안 되면 이 영역을 한 번 클릭하세요'; },
+      run: '계속 누르세요',
+      title: '최고 기록 (스페이스바, CPS)'
+    }
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var pad = $('pad'), key = $('key'), big = $('big'), sub = $('sub');
+  var sTime = $('s-time'), sCount = $('s-count'), sCps = $('s-cps');
+  var result = $('result');
+
+  var mode = 'mouse', dur = 10, phase = 'idle';
+  var start = 0, times = [], doneAt = 0, raf = 0, flip = false;
+  var best = loadBest();
+
+  function loadBest() {
+    try {
+      var v = JSON.parse(localStorage.getItem(STORE) || '{}');
+      return v && typeof v === 'object' ? v : {};
+    } catch (e) { return {}; }
+  }
+  function saveBest() {
+    try { localStorage.setItem(STORE, JSON.stringify(best)); } catch (e) {}
+  }
+  function stamp(e) {
+    return e.timeStamp > 1e12 ? performance.now() : e.timeStamp;
+  }
+  function fmt(n) { return n.toFixed(2); }
+
+  function buildChips() {
+    var box = $('durs');
+    box.innerHTML = '';
+    DURS.forEach(function (d) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.id = 'dur-' + d;
+      b.textContent = d + '초';
+      b.dataset.d = String(d);
+      b.setAttribute('aria-pressed', d === dur ? 'true' : 'false');
+      b.addEventListener('click', function () { setDur(d); });
+      box.appendChild(b);
+    });
+  }
+
+  function renderRecords() {
+    $('rec-title').textContent = COPY[mode].title;
+    var grid = $('rec-grid');
+    grid.innerHTML = '';
+    DURS.forEach(function (d) {
+      var v = best[mode + ':' + d];
+      var cell = document.createElement('div');
+      cell.className = 'rec';
+      cell.dataset.on = d === dur ? 'true' : 'false';
+      cell.innerHTML = '<span>' + d + '초</span><b>' + (typeof v === 'number' ? fmt(v) : '—') + '</b>';
+      grid.appendChild(cell);
+    });
+  }
+
+  function renderPad() {
+    pad.dataset.mode = mode;
+    pad.dataset.phase = phase;
+    if (phase === 'idle') {
+      big.textContent = COPY[mode].prompt;
+      sub.textContent = COPY[mode].hint(dur);
+      pad.setAttribute('aria-label', COPY[mode].prompt);
+    } else if (phase === 'run') {
+      big.textContent = String(times.length);
+      sub.textContent = COPY[mode].run;
+    } else {
+      big.textContent = '종료';
+      sub.textContent = '다시 누르면 바로 새로 시작해요';
+    }
+  }
+
+  function renderStats(elapsedMs) {
+    var left = Math.max(0, dur - elapsedMs / 1000);
+    sTime.textContent = fmt(left);
+    sCount.textContent = String(times.length);
+    sCps.textContent = elapsedMs >= 500 ? fmt(times.length / (elapsedMs / 1000)) : '—';
+  }
+
+  function reset() {
+    cancelAnimationFrame(raf);
+    phase = 'idle';
+    times = [];
+    result.hidden = true;
+    renderPad();
+    renderStats(0);
+    sCps.textContent = '—';
+    renderRecords();
+  }
+
+  function setMode(m) {
+    mode = m;
+    ['mouse', 'space'].forEach(function (k) {
+      $('tab-' + k).setAttribute('aria-selected', k === m ? 'true' : 'false');
+    });
+    key.classList.remove('down');
+    reset();
+  }
+
+  function setDur(d) {
+    dur = d;
+    Array.prototype.forEach.call($('durs').children, function (b) {
+      b.setAttribute('aria-pressed', Number(b.dataset.d) === d ? 'true' : 'false');
+    });
+    reset();
+  }
+
+  function tick() {
+    if (phase !== 'run') return;
+    var el = performance.now() - start;
+    if (el >= dur * 1000) { finish(); return; }
+    renderStats(el);
+    raf = requestAnimationFrame(tick);
+  }
+
+  function hit(ts) {
+    if (phase === 'done') {
+      if (ts - doneAt < 800) return false;
+      reset();
+    }
+    if (phase === 'idle') {
+      phase = 'run';
+      start = ts;
+      times = [];
+      renderPad();
+      raf = requestAnimationFrame(tick);
+    }
+    var el = ts - start;
+    if (el > dur * 1000) { finish(); return false; }
+    times.push(el);
+    big.textContent = String(times.length);
+    renderStats(el);
+    return true;
+  }
+
+  function flash() {
+    flip = !flip;
+    pad.classList.remove('hitA', 'hitB');
+    pad.classList.add(flip ? 'hitA' : 'hitB');
+  }
+
+  function gradeOf(c) {
+    if (c < 4) return '입문';
+    if (c < 6) return '평균';
+    if (c < 8) return '빠름';
+    if (c < 10) return '매우 빠름';
+    return '상위권';
+  }
+
+  function peakWindow() {
+    var peak = 0, j = 0;
+    for (var i = 0; i < times.length; i++) {
+      while (times[i] - times[j] >= 1000) j++;
+      if (i - j + 1 > peak) peak = i - j + 1;
+    }
+    return peak;
+  }
+
+  function drawChart() {
+    var n = dur <= 30 ? dur : 30;
+    var binMs = (dur * 1000) / n;
+    var counts = [];
+    for (var k = 0; k < n; k++) counts.push(0);
+    times.forEach(function (t) {
+      var idx = Math.min(n - 1, Math.floor(t / binMs));
+      counts[idx]++;
+    });
+    var max = Math.max.apply(null, counts.concat([1]));
+    var W = 420, H = 150, pl = 30, pr = 6, pt = 12, pb = 24;
+    var iw = W - pl - pr, ih = H - pt - pb;
+    var slot = iw / n, bw = slot * 0.78;
+    var s = '';
+    s += '<line class="grid" x1="' + pl + '" x2="' + (W - pr) + '" y1="' + pt + '" y2="' + pt + '"/>';
+    s += '<line class="grid" x1="' + pl + '" x2="' + (W - pr) + '" y1="' + (pt + ih) + '" y2="' + (pt + ih) + '"/>';
+    s += '<text class="ax" x="' + (pl - 6) + '" y="' + (pt + 4) + '" text-anchor="end">' + max + '</text>';
+    s += '<text class="ax" x="' + (pl - 6) + '" y="' + (pt + ih + 4) + '" text-anchor="end">0</text>';
+    counts.forEach(function (c, i) {
+      var h = (c / max) * ih;
+      var x = pl + i * slot + (slot - bw) / 2;
+      s += '<rect class="bar" x="' + x.toFixed(2) + '" y="' + (pt + ih - h).toFixed(2) + '" width="' + bw.toFixed(2) + '" height="' + h.toFixed(2) + '" rx="1.5"/>';
+    });
+    s += '<text class="ax" x="' + pl + '" y="' + (H - 6) + '" text-anchor="start">0초</text>';
+    s += '<text class="ax" x="' + (W - pr) + '" y="' + (H - 6) + '" text-anchor="end">' + dur + '초</text>';
+    $('chart').innerHTML = s;
+    var binSec = binMs / 1000;
+    $('r-cap').textContent = '막대 하나는 ' + (Number.isInteger(binSec) ? binSec : binSec.toFixed(1)) + '초 동안의 횟수예요.';
+  }
+
+  function finish() {
+    cancelAnimationFrame(raf);
+    phase = 'done';
+    doneAt = performance.now();
+    var total = times.length;
+    var cps = total / dur;
+    var peak = peakWindow();
+
+    var k = mode + ':' + dur;
+    var prev = best[k];
+    var note, isRecord = false;
+    if (total > 0 && (typeof prev !== 'number' || cps > prev)) {
+      best[k] = cps;
+      saveBest();
+      isRecord = true;
+      note = typeof prev === 'number'
+        ? '신기록이에요. 이전 기록은 ' + fmt(prev) + ' CPS였어요.'
+        : '이 시간대의 첫 기록이에요.';
+    } else {
+      note = typeof prev === 'number' ? '이 시간대 최고 기록은 ' + fmt(prev) + ' CPS예요.' : '';
+    }
+
+    $('r-cps').textContent = fmt(cps);
+    $('r-grade').textContent = '참고용 등급: ' + gradeOf(cps);
+    var noteEl = $('r-note');
+    noteEl.textContent = note;
+    noteEl.className = isRecord ? 'note record' : 'note';
+    $('r-total').textContent = String(total);
+    $('r-peak').textContent = String(peak);
+    $('r-dur').textContent = dur + '초';
+    drawChart();
+    result.hidden = false;
+
+    renderPad();
+    renderStats(dur * 1000);
+    sCps.textContent = fmt(cps);
+    renderRecords();
+  }
+
+  // Mouse mode: pointerdown for the lowest latency.
+  pad.addEventListener('pointerdown', function (e) {
+    if (mode === 'mouse') {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      if (hit(stamp(e))) flash();
+    }
+    try { pad.focus({ preventScroll: true }); } catch (err) {}
+  });
+  pad.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  pad.addEventListener('dragstart', function (e) { e.preventDefault(); });
+
+  // Space mode: listen on the document so the pad does not need focus.
+  function isSpace(e) { return e.code === 'Space' || e.key === ' '; }
+  document.addEventListener('keydown', function (e) {
+    if (mode !== 'space' || !isSpace(e)) return;
+    e.preventDefault();
+    key.classList.add('down');
+    if (e.repeat) return;
+    if (hit(stamp(e))) flash();
+  });
+  document.addEventListener('keyup', function (e) {
+    if (mode !== 'space' || !isSpace(e)) return;
+    e.preventDefault();
+    key.classList.remove('down');
+  });
+  window.addEventListener('blur', function () { key.classList.remove('down'); });
+
+  document.querySelectorAll('.tab').forEach(function (b) {
+    b.addEventListener('click', function () { setMode(b.dataset.mode); });
+  });
+  $('again').addEventListener('click', reset);
+
+  buildChips();
+  reset();
+})();
+</script>
+
+</body></html>

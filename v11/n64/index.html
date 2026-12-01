@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>빙하기 17명 구출 &amp; 외계 경찰 20명 감옥 파괴 · 서장 보스전 3D</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #080d18;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      color: #f4f8ff;
+    }
+    #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+    .hud {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      gap: 10px; pointer-events: none; z-index: 10;
+    }
+    .card {
+      background: rgba(12, 20, 36, 0.82);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(155, 205, 255, 0.25);
+      border-radius: 16px;
+      padding: 11px 15px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      pointer-events: auto;
+    }
+    h1 { margin: 0 0 3px 0; font-size: 1.04rem; color: #bfe0ff; }
+    #stage-desc { margin: 0; font-size: 0.83rem; color: #dceaff; }
+    .stats { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.84rem; font-weight: 700; max-width: 780px; }
+    .pill {
+      background: rgba(110, 180, 255, 0.14);
+      border: 1px solid rgba(160, 215, 255, 0.25);
+      padding: 5px 10px; border-radius: 999px;
+    }
+    .level { color: #ffe066; border-color: rgba(255, 224, 102, 0.45); background: rgba(255, 200, 40, 0.16); }
+    .power { color: #9effb8; border-color: rgba(120, 255, 160, 0.4); background: rgba(60, 200, 110, 0.16); }
+    .danger { color: #ff8585; border-color: rgba(255, 110, 110, 0.45); background: rgba(255, 70, 70, 0.16); }
+    .boss { color: #ffb3ff; border-color: rgba(255, 140, 255, 0.5); background: rgba(180, 40, 180, 0.22); }
+
+    .bottom-bar {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center;
+      background: rgba(12, 20, 36, 0.86); backdrop-filter: blur(10px);
+      border: 1px solid rgba(155, 205, 255, 0.25); border-radius: 999px;
+      padding: 8px 14px; z-index: 10; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    }
+    button {
+      background: linear-gradient(135deg, #2b6cb0, #1a365d);
+      color: #fff; border: 1px solid rgba(180, 220, 255, 0.35);
+      border-radius: 999px; padding: 8px 14px; font-size: 0.84rem; font-weight: 700;
+      cursor: pointer; transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    button:hover { transform: translateY(-1px); filter: brightness(1.1); }
+    button:active { transform: translateY(0); }
+    button.workout { background: linear-gradient(135deg, #2f855a, #22543d); }
+    button.boss-btn { background: linear-gradient(135deg, #b83280, #702459); }
+    button.reset { background: linear-gradient(135deg, #9b2c2c, #63171b); }
+    .hint { font-size: 0.78rem; color: #b7d3f5; padding: 0 4px; }
+
+    #banner {
+      position: fixed; top: 96px; left: 50%; transform: translateX(-50%);
+      background: rgba(255, 244, 214, 0.96); color: #1b2232;
+      font-weight: 800; font-size: 0.9rem; padding: 8px 18px; border-radius: 999px;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+      opacity: 0; pointer-events: none; transition: opacity 0.25s ease; z-index: 15;
+      white-space: nowrap;
+    }
+    #banner.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div class="hud">
+    <div class="card">
+      <h1 id="stage-title">❄️ 1단계: 빙하기와 통나무집 짓기</h1>
+      <p id="stage-desc">나무를 캐서(Space/클릭) 따뜻한 집을 완성하세요.</p>
+    </div>
+    <div class="card stats">
+      <div class="pill level">⭐ 레벨: <span id="level-val">1</span></div>
+      <div class="pill">🪵 나무: <span id="wood-val">0</span></div>
+      <div class="pill">🏠 집: <span id="house-val">0%</span></div>
+      <div class="pill">🧊 녹인 사람: <span id="thawed-val">0</span> / 17</div>
+      <div class="pill power">💪 힘: <span id="power-val">0</span> / 1000</div>
+      <div class="pill danger">👽 경찰 20명 경계: <span id="alert-val">0%</span></div>
+      <div class="pill boss" id="boss-pill" style="display:none;">👾 경찰 서장 HP: <span id="boss-hp-val">500</span> / 500</div>
+    </div>
+  </div>
+
+  <div id="banner">빙하기가 찾아왔어요! 나만 빼고 17명이 얼어버렸습니다.</div>
+
+  <div class="bottom-bar">
+    <button id="action-btn">🪓 행동하기 (Space)</button>
+    <button id="workout-btn" class="workout">🏋️ 몰래 운동 (E)</button>
+    <button id="reset-btn" class="reset">🔄 처음부터</button>
+    <span class="hint">W 앞 · S 뒤 · D 오른쪽 · A 왼쪽 · 드래그 회전 · R 시점 초기화</span>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const container = document.getElementById('canvas-container');
+    const stageTitleEl = document.getElementById('stage-title');
+    const stageDescEl = document.getElementById('stage-desc');
+    const levelEl = document.getElementById('level-val');
+    const woodEl = document.getElementById('wood-val');
+    const houseEl = document.getElementById('house-val');
+    const thawedEl = document.getElementById('thawed-val');
+    const powerEl = document.getElementById('power-val');
+    const alertEl = document.getElementById('alert-val');
+    const bossPillEl = document.getElementById('boss-pill');
+    const bossHpEl = document.getElementById('boss-hp-val');
+    const bannerEl = document.getElementById('banner');
+    const actionBtn = document.getElementById('action-btn');
+    const workoutBtn = document.getElementById('workout-btn');
+    const resetBtn = document.getElementById('reset-btn');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x091120);
+    scene.fog = new THREE.FogExp2(0x091120, 0.022);
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 140);
+    camera.position.set(0, 8.5, 15);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = Math.PI * 0.48;
+    controls.minDistance = 5;
+    controls.maxDistance = 28;
+
+    scene.add(new THREE.HemisphereLight(0x9ec8ff, 0x263b5e, 0.95));
+    const dirLight = new THREE.DirectionalLight(0xe2f1ff, 1.15);
+    dirLight.position.set(8, 14, 9);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    const warmHouseLight = new THREE.PointLight(0xff9e44, 0, 14, 1.5);
+    warmHouseLight.position.set(-4.5, 2.0, -2.0);
+    scene.add(warmHouseLight);
+
+    const ground = new THREE.Mesh(
+      new THREE.CircleGeometry(30, 64),
+      new THREE.MeshStandardMaterial({ color: 0xdceeff, roughness: 0.9 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    function createHumanCharacter({ shirtColor = 0xe63946, pantsColor = 0x2b4c7e, skinColor = 0xffd6b0 }) {
+      const root = new THREE.Group();
+
+      const torso = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 0.72, 0.32),
+        new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.65 })
+      );
+      torso.position.y = 1.02;
+      torso.castShadow = true;
+
+      const neck = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.1, 0.12, 0.14, 10),
+        new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.7 })
+      );
+      neck.position.y = 1.43;
+
+      const headGroup = new THREE.Group();
+      headGroup.position.y = 1.72;
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.26, 16, 16),
+        new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.7 })
+      );
+      head.castShadow = true;
+
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
+      const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), eyeMat);
+      leftEye.position.set(-0.09, 0.03, 0.24);
+      const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), eyeMat);
+      rightEye.position.set(0.09, 0.03, 0.24);
+      headGroup.add(head, leftEye, rightEye);
+
+      const armGeo = new THREE.BoxGeometry(0.16, 0.62, 0.16);
+      const armMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.65 });
+      const leftArmPivot = new THREE.Group();
+      leftArmPivot.position.set(-0.38, 1.32, 0);
+      const leftArmMesh = new THREE.Mesh(armGeo, armMat);
+      leftArmMesh.position.y = -0.26;
+      leftArmMesh.castShadow = true;
+      leftArmPivot.add(leftArmMesh);
+
+      const rightArmPivot = new THREE.Group();
+      rightArmPivot.position.set(0.38, 1.32, 0);
+      const rightArmMesh = new THREE.Mesh(armGeo, armMat);
+      rightArmMesh.position.y = -0.26;
+      rightArmMesh.castShadow = true;
+      rightArmPivot.add(rightArmMesh);
+
+      const legGeo = new THREE.BoxGeometry(0.2, 0.66, 0.22);
+      const legMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.75 });
+      const leftLegPivot = new THREE.Group();
+      leftLegPivot.position.set(-0.15, 0.66, 0);
+      const leftLegMesh = new THREE.Mesh(legGeo, legMat);
+      leftLegMesh.position.y = -0.33;
+      leftLegMesh.castShadow = true;
+      leftLegPivot.add(leftLegMesh);
+
+      const rightLegPivot = new THREE.Group();
+      rightLegPivot.position.set(0.15, 0.66, 0);
+      const rightLegMesh = new THREE.Mesh(legGeo, legMat);
+      rightLegMesh.position.y = -0.33;
+      rightLegMesh.castShadow = true;
+      rightLegPivot.add(rightLegMesh);
+
+      root.add(torso, neck, headGroup, leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot);
+      root.userData = { leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot, headGroup };
+      return root;
+    }
+
+    const player = createHumanCharacter({ shirtColor: 0xe63946, pantsColor: 0x1d3557, skinColor: 0xffd6b0 });
+    player.position.set(0, 0, 5.5);
+    scene.add(player);
+
+    const trees = [];
+    const treeCoords = [
+      [-8, -5], [-9, 0], [-8, 5], [-4, 8], [4, 8], [8, 5], [9, 0], [8, -5], [3, -8], [-3, -8]
+    ];
+    treeCoords.forEach(([x, z]) => {
+      const tg = new THREE.Group();
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.32, 1.3, 12),
+        new THREE.MeshStandardMaterial({ color: 0x5c3a21 })
+      );
+      trunk.position.y = 0.65;
+      trunk.castShadow = true;
+      const crown = new THREE.Mesh(
+        new THREE.ConeGeometry(1.1, 2.3, 14),
+        new THREE.MeshStandardMaterial({ color: 0x1e5631, roughness: 0.8 })
+      );
+      crown.position.y = 2.25;
+      crown.castShadow = true;
+      tg.add(trunk, crown);
+      tg.position.set(x, 0, z);
+      tg.userData = { hp: 3 };
+      scene.add(tg);
+      trees.push(tg);
+    });
+
+    const houseGroup = new THREE.Group();
+    houseGroup.position.set(-4.5, 0, -2.0);
+    const houseBase = new THREE.Mesh(
+      new THREE.BoxGeometry(2.8, 1.7, 2.6),
+      new THREE.MeshStandardMaterial({ color: 0x8d5524, roughness: 0.8 })
+    );
+    houseBase.position.y = 0.85;
+    houseBase.scale.set(1, 0.05, 1);
+    const houseRoof = new THREE.Mesh(
+      new THREE.ConeGeometry(2.25, 1.25, 4),
+      new THREE.MeshStandardMaterial({ color: 0xa42424, roughness: 0.7 })
+    );
+    houseRoof.position.y = 2.25;
+    houseRoof.rotation.y = Math.PI / 4;
+    houseRoof.visible = false;
+    houseGroup.add(houseBase, houseRoof);
+    scene.add(houseGroup);
+
+    const frozenPeople = [];
+    const shirts = [0x4ea8de, 0xf4a261, 0x2a9d8f, 0xe76f51, 0x9b5de5, 0xf15bb5, 0x00bbf9];
+    const pants = [0x264653, 0x3d405b, 0x1b4332, 0x3c096c];
+
+    for (let i = 0; i < 17; i++) {
+      const col = i % 6;
+      const row = Math.floor(i / 6);
+      const px = (col - 2.5) * 2.2 + ((i % 2) * 0.4 - 0.2);
+      const pz = (row - 1) * 2.3 + 0.5;
+
+      const personMesh = createHumanCharacter({
+        shirtColor: shirts[i % shirts.length],
+        pantsColor: pants[i % pants.length],
+        skinColor: 0xffe0c2
+      });
+
+      const iceBlock = new THREE.Mesh(
+        new THREE.BoxGeometry(1.02, 2.05, 0.88),
+        new THREE.MeshStandardMaterial({
+          color: 0xa8e6ff,
+          transparent: true,
+          opacity: 0.62,
+          roughness: 0.15
+        })
+      );
+      iceBlock.position.y = 1.02;
+
+      const wrapper = new THREE.Group();
+      wrapper.add(personMesh, iceBlock);
+      wrapper.position.set(px, 0, pz);
+      wrapper.userData = { thawed: false, iceBlock, personMesh };
+      scene.add(wrapper);
+      frozenPeople.push(wrapper);
+    }
+
+    const ufo = new THREE.Group();
+    const ufoDome = new THREE.Mesh(
+      new THREE.SphereGeometry(1.3, 20, 14),
+      new THREE.MeshStandardMaterial({ color: 0x9ef01a, transparent: true, opacity: 0.68 })
+    );
+    ufoDome.position.y = 0.45;
+    const ufoSaucer = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.6, 2.7, 0.6, 24),
+      new THREE.MeshStandardMaterial({ color: 0x6c757d, metalness: 0.55, roughness: 0.3 })
+    );
+    ufo.add(ufoDome, ufoSaucer);
+    ufo.position.set(0, 8.5, -2);
+    ufo.visible = false;
+    scene.add(ufo);
+
+    // 외계 깜방 & 외계 경찰 20명 & 외계 경찰 서장(보스)
+    const prisonGroup = new THREE.Group();
+    prisonGroup.position.set(0, 0, -2.0);
+    prisonGroup.visible = false;
+
+    const cellFloor = new THREE.Mesh(
+      new THREE.BoxGeometry(22, 0.2, 20),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.35, roughness: 0.7 })
+    );
+    cellFloor.position.y = 0.1;
+    prisonGroup.add(cellFloor);
+
+    const cellGate = new THREE.Mesh(
+      new THREE.BoxGeometry(4.6, 2.6, 0.35),
+      new THREE.MeshStandardMaterial({ color: 0x70e000, emissive: 0x2b9348, emissiveIntensity: 0.45 })
+    );
+    cellGate.position.set(0, 1.3, 2.5);
+    prisonGroup.add(cellGate);
+
+    const captivesGroup = new THREE.Group();
+    for (let i = 0; i < 17; i++) {
+      const cap = createHumanCharacter({
+        shirtColor: shirts[i % shirts.length],
+        pantsColor: pants[i % pants.length],
+        skinColor: 0xffe0c2
+      });
+      cap.scale.setScalar(0.75);
+      cap.position.set(((i % 6) - 2.5) * 1.1, 0.2, -1.5 - Math.floor(i / 6) * 1.4);
+      captivesGroup.add(cap);
+    }
+    prisonGroup.add(captivesGroup);
+
+    // 외계 경찰 20명
+    const COP_COUNT = 20;
+    const copGeo = new THREE.CapsuleGeometry(0.34, 1.1, 6, 12);
+    const copMat = new THREE.MeshStandardMaterial({
+      color: 0x70e000,
+      emissive: 0x1b4332,
+      emissiveIntensity: 0.25,
+      roughness: 0.45,
+      metalness: 0.25
+    });
+    const copsInstanced = new THREE.InstancedMesh(copGeo, copMat, COP_COUNT);
+    copsInstanced.castShadow = true;
+    prisonGroup.add(copsInstanced);
+
+    const copStates = [];
+    for (let i = 0; i < COP_COUNT; i++) {
+      const angle = (i / COP_COUNT) * Math.PI * 2;
+      const radius = 4.5 + (i % 3) * 1.8;
+      copStates.push({
+        x: Math.cos(angle) * radius,
+        z: Math.sin(angle) * radius,
+        rotY: angle,
+        phase: i * 0.9,
+        speed: 0.95 + (i % 4) * 0.2
+      });
+    }
+
+    // 외계 경찰 서장 (보스)
+    const chiefBoss = new THREE.Group();
+    const bossArmor = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.95, 1.15, 2.5, 16),
+      new THREE.MeshStandardMaterial({
+        color: 0x6a040f,
+        emissive: 0x370617,
+        emissiveIntensity: 0.45,
+        metalness: 0.45,
+        roughness: 0.35
+      })
+    );
+    bossArmor.position.y = 1.35;
+    bossArmor.castShadow = true;
+
+    const bossHead = new THREE.Mesh(
+      new THREE.SphereGeometry(0.75, 18, 18),
+      new THREE.MeshStandardMaterial({
+        color: 0x9ef01a,
+        emissive: 0x38b000,
+        emissiveIntensity: 0.25
+      })
+    );
+    bossHead.position.y = 3.05;
+    bossHead.castShadow = true;
+
+    const bossBadge = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.35, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0xffbe0b,
+        emissive: 0xfb8500,
+        emissiveIntensity: 0.7
+      })
+    );
+    bossBadge.position.set(0, 1.9, 1.05);
+
+    chiefBoss.add(bossArmor, bossHead, bossBadge);
+    chiefBoss.position.set(0, 0, -4.5);
+    chiefBoss.visible = false;
+    prisonGroup.add(chiefBoss);
+
+    scene.add(prisonGroup);
+
+    const snowCount = 400;
+    const snowGeo = new THREE.BufferGeometry();
+    const snowArr = new Float32Array(snowCount * 3);
+    for (let i = 0; i < snowCount; i++) {
+      snowArr[i * 3] = (Math.random() - 0.5) * 34;
+      snowArr[i * 3 + 1] = Math.random() * 15;
+      snowArr[i * 3 + 2] = (Math.random() - 0.5) * 34;
+    }
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowArr, 3));
+    const snow = new THREE.Points(
+      snowGeo,
+      new THREE.PointsMaterial({ color: 0xffffff, size: 0.14, transparent: true, opacity: 0.85 })
+    );
+    scene.add(snow);
+
+    // 게임 단계:
+    // 1: 나무 & 집 짓기
+    // 2: 얼음 17명 녹이기
+    // 3: 외계 깜방(경찰 20명 몰래 운동 & 감옥 부수기)
+    // 4: 외계 경찰 서장 보스전
+    // 5: 최종 구출 완료
+    let stage = 1;
+    let wood = 0;
+    let houseProgress = 0;
+    let thawedCount = 0;
+    let power = 0;
+    let alertLevel = 0;
+    let bossMaxHp = 500;
+    let bossHp = 500;
+    let ufoAbductTimer = 0;
+    let workoutAnimTimer = 0;
+    let walkPhase = 0;
+
+    function getLevel() {
+      return Math.min(20, 1 + Math.floor(power / 50));
+    }
+
+    function getWorkoutGain() {
+      return 35 + (getLevel() - 1) * 8;
+    }
+
+    function banner(text) {
+      bannerEl.textContent = text;
+      bannerEl.classList.add('show');
+      clearTimeout(banner._t);
+      banner._t = setTimeout(() => bannerEl.classList.remove('show'), 2300);
+    }
+
+    function syncHUD() {
+      const lv = getLevel();
+      levelEl.textContent = lv;
+      woodEl.textContent = wood;
+      houseEl.textContent = `${Math.min(100, houseProgress)}%`;
+      thawedEl.textContent = thawedCount;
+      powerEl.textContent = Math.min(1000, power);
+      alertEl.textContent = `${Math.floor(alertLevel)}%`;
+      bossHpEl.textContent = Math.max(0, Math.floor(bossHp));
+      bossPillEl.style.display = (stage === 4 || stage === 5) ? 'inline-block' : 'none';
+
+      const muscleScale = 1 + Math.min(0.45, (power / 1000) * 0.45);
+      player.scale.set(muscleScale, 1 + Math.min(0.15, (power / 1000) * 0.15), muscleScale);
+
+      actionBtn.classList.remove('boss-btn');
+
+      if (stage === 1) {
+        stageTitleEl.textContent = '❄️ 1단계: 빙하기와 통나무집 짓기';
+        stageDescEl.textContent = '나무를 캐고(Space/클릭) 집 근처에서 행동해 통나무집 100%를 완성하세요.';
+        actionBtn.textContent = '🪓 나무 캐기 / 집 짓기';
+      } else if (stage === 2) {
+        stageTitleEl.textContent = '🧊 2단계: 얼어붙은 17명 녹이기';
+        stageDescEl.textContent = '얼어붙은 17명 근처로 이동해 행동 버튼을 눌러 모두 녹여주세요!';
+        actionBtn.textContent = '🔥 얼음 녹이기';
+      } else if (stage === 3) {
+        stageTitleEl.textContent = '🚨 3단계: 외계 경찰 20명 깜방 & 감옥 부수기';
+        stageDescEl.textContent = '경찰 20명 몰래 운동(E/버튼)으로 힘을 기르고 감옥 철창을 부수세요!';
+        actionBtn.textContent = '💥 감옥 부수기 (힘 300+)';
+      } else if (stage === 4) {
+        stageTitleEl.textContent = '👾 4단계: 외계 경찰 서장 보스전!';
+        stageDescEl.textContent = '서장에게 다가가거나 공격 버튼/Space로 타격하세요! (부족하면 몰래 운동으로 힘/레벨 강화)';
+        actionBtn.textContent = '⚔️ 경찰 서장 공격!';
+        actionBtn.classList.add('boss-btn');
+      } else {
+        stageTitleEl.textContent = '🎉 경찰 서장 격파 & 17명 전원 구출!';
+        stageDescEl.textContent = '감옥을 부수고 외계 경찰 서장까지 물리쳐 17명의 동료를 구출했습니다!';
+        actionBtn.textContent = '✨ 구출 완료';
+      }
+    }
+
+    function triggerAbduction() {
+      banner('👽 17명 전원 해동 완료! 외계 UFO가 나타나 모두를 데려갔어요!');
+      ufo.visible = true;
+      ufo.position.set(0, 8.5, -1.5);
+      ufoAbductTimer = 2.4;
+      frozenPeople.forEach(p => { p.visible = false; });
+      trees.forEach(t => { t.visible = false; });
+    }
+
+    function enterPrisonStage() {
+      stage = 3;
+      ufo.visible = false;
+      prisonGroup.visible = true;
+      houseGroup.visible = false;
+      cellGate.visible = true;
+      chiefBoss.visible = false;
+      bossHp = bossMaxHp;
+      player.position.set(0, 0, 5.2);
+      alertLevel = 0;
+      banner('⛓️ 외계 경찰 20명이 지키는 깜방! 몰래 운동해 힘을 기르고 감옥을 부수세요!');
+      syncHUD();
+    }
+
+    function startBossBattle() {
+      stage = 4;
+      cellGate.visible = false;
+      chiefBoss.visible = true;
+      chiefBoss.position.set(0, 0, -4.2);
+      bossHp = bossMaxHp;
+      banner('👾 감옥이 부서지며 외계 경찰 서장이 등장했습니다! 보스전을 시작하세요!');
+      syncHUD();
+    }
+
+    function isAnyCopSpottingPlayer() {
+      for (let i = 0; i < COP_COUNT; i++) {
+        const c = copStates[i];
+        const dx = player.position.x - c.x;
+        const dz = player.position.z - (c.z + prisonGroup.position.z);
+        const dist = Math.hypot(dx, dz);
+        if (dist < 5.5) {
+          const forwardX = Math.sin(c.rotY);
+          const forwardZ = Math.cos(c.rotY);
+          const dot = (dx / (dist || 1)) * forwardX + (dz / (dist || 1)) * forwardZ;
+          if (dot > 0.68) return true;
+        }
+      }
+      return false;
+    }
+
+    function doMainAction() {
+      if (stage === 1) {
+        let chopped = false;
+        for (let i = trees.length - 1; i >= 0; i--) {
+          const t = trees[i];
+          if (!t.visible) continue;
+          if (player.position.distanceTo(t.position) < 3.6) {
+            t.userData.hp -= 1;
+            t.scale.multiplyScalar(0.88);
+            wood += 1;
+            banner(`🪵 나무를 캤어요! (보유 나무: ${wood})`);
+            if (t.userData.hp <= 0) t.visible = false;
+            chopped = true;
+            break;
+          }
+        }
+        if (!chopped) {
+          if (player.position.distanceTo(houseGroup.position) < 4.5 && wood > 0) {
+            wood -= 1;
+            houseProgress = Math.min(100, houseProgress + 25);
+            houseBase.scale.y = Math.max(0.05, houseProgress / 100);
+            houseBase.position.y = (1.7 * houseBase.scale.y) / 2;
+            warmHouseLight.intensity = (houseProgress / 100) * 4.0;
+            if (houseProgress >= 100) {
+              houseRoof.visible = true;
+              stage = 2;
+              banner('🏠 따뜻한 집 완성! 이제 얼어붙은 17명을 녹여주세요!');
+            } else {
+              banner(`🔨 통나무집 짓는 중... (${houseProgress}%)`);
+            }
+          } else {
+            banner('💡 나무 근처에서 캐거나, 나무를 모은 뒤 집 근처에서 행동하세요!');
+          }
+        }
+      } else if (stage === 2) {
+        let melted = 0;
+        frozenPeople.forEach(p => {
+          if (!p.userData.thawed && player.position.distanceTo(p.position) < 3.0) {
+            p.userData.thawed = true;
+            p.userData.iceBlock.visible = false;
+            melted += 1;
+            thawedCount += 1;
+          }
+        });
+        if (melted > 0) {
+          banner(`🔥 ${melted}명 해동! (총 ${thawedCount} / 17명 구출)`);
+        } else {
+          banner('🧊 얼어붙은 사람 가까이 가서 행동 버튼을 눌러주세요!');
+        }
+        if (thawedCount >= frozenPeople.length) {
+          triggerAbduction();
+        }
+      } else if (stage === 3) {
+        if (power >= 300) {
+          banner('💥 감옥 철창을 부쉈습니다! 외계 경찰 서장이 나타납니다!');
+          startBossBattle();
+        } else {
+          banner(`💪 감옥을 부수려면 힘이 300 이상 필요해요! 몰래 운동하세요 (현재 힘: ${power}/1000)`);
+        }
+      } else if (stage === 4) {
+        const dmg = Math.max(45, Math.floor(power * 0.25) + getLevel() * 20);
+        bossHp = Math.max(0, bossHp - dmg);
+        workoutAnimTimer = 0.25;
+        if (bossHp <= 0) {
+          chiefBoss.visible = false;
+          stage = 5;
+          banner('🏆 외계 경찰 서장 격파! 17명의 동료를 모두 구출했습니다!');
+        } else {
+          banner(`⚔️ 서장에게 ${dmg} 피해! (남은 서장 HP: ${Math.floor(bossHp)}/${bossMaxHp})`);
+        }
+      } else {
+        banner('🎉 17명 동료와 함께 자유와 따뜻함을 되찾았어요!');
+      }
+      syncHUD();
+    }
+
+    function doSecretWorkout() {
+      if (stage !== 3 && stage !== 4) {
+        banner('🏋️ 운동은 외계 깜방(3~4단계)에서 진행됩니다!');
+        return;
+      }
+      workoutAnimTimer = 0.35;
+      const prevLv = getLevel();
+
+      if (stage === 3 && isAnyCopSpottingPlayer()) {
+        alertLevel = Math.min(100, alertLevel + 30);
+        power = Math.max(0, power - 20);
+        banner('🚨 외계 경찰 20명 중 시선이 걸렸어요! (경계 상승, 힘 -20)');
+        if (alertLevel >= 100) {
+          alertLevel = 35;
+          power = Math.max(0, power - 50);
+          banner('👮 외계 경찰에게 발각되어 힘 50을 잃었습니다!');
+        }
+      } else {
+        const gain = getWorkoutGain();
+        power = Math.min(1000, power + gain);
+        alertLevel = Math.min(100, alertLevel + 5);
+        const nowLv = getLevel();
+        if (nowLv > prevLv) {
+          banner(`⭐ 레벨 업! Lv.${nowLv} 달성! (힘 +${gain} → ${power}/1000)`);
+        } else {
+          banner(`💪 운동 성공! 힘 +${gain} (현재 ${power}/1000 · Lv.${nowLv})`);
+        }
+      }
+      syncHUD();
+    }
+
+    function resetGame() {
+      stage = 1;
+      wood = 0;
+      houseProgress = 0;
+      thawedCount = 0;
+      power = 0;
+      alertLevel = 0;
+      bossHp = bossMaxHp;
+      ufoAbductTimer = 0;
+
+      player.position.set(0, 0, 5.5);
+      houseGroup.visible = true;
+      houseBase.scale.set(1, 0.05, 1);
+      houseBase.position.y = 0.04;
+      houseRoof.visible = false;
+      warmHouseLight.intensity = 0;
+
+      trees.forEach(t => {
+        t.visible = true;
+        t.scale.set(1, 1, 1);
+        t.userData.hp = 3;
+      });
+
+      frozenPeople.forEach(p => {
+        p.visible = true;
+        p.userData.thawed = false;
+        p.userData.iceBlock.visible = true;
+      });
+
+      ufo.visible = false;
+      prisonGroup.visible = false;
+      cellGate.visible = true;
+      chiefBoss.visible = false;
+
+      syncHUD();
+      banner('❄️ 새로운 빙하기가 시작되었어요! 17명을 구출하세요.');
+    }
+
+    actionBtn.addEventListener('click', doMainAction);
+    workoutBtn.addEventListener('click', doSecretWorkout);
+    resetBtn.addEventListener('click', resetGame);
+
+    const keys = {};
+    window.addEventListener('keydown', e => {
+      keys[e.code] = true;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        doMainAction();
+      } else if (e.code === 'KeyE') {
+        doSecretWorkout();
+      } else if (e.code === 'KeyR') {
+        camera.position.set(0, 8.5, 15);
+        controls.target.set(0, 1.2, 0);
+      }
+    });
+    window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downPos = { x: 0, y: 0 };
+    renderer.domElement.addEventListener('pointerdown', e => { downPos = { x: e.clientX, y: e.clientY }; });
+    renderer.domElement.addEventListener('pointerup', e => {
+      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const targets = [
+        ...trees.filter(t => t.visible),
+        ...frozenPeople.filter(p => p.visible && !p.userData.thawed),
+        ...(prisonGroup.visible && cellGate.visible ? [cellGate] : []),
+        ...(chiefBoss.visible ? [chiefBoss] : [])
+      ];
+      const hits = raycaster.intersectObjects(targets, true);
+      if (hits.length > 0) doMainAction();
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    syncHUD();
+    banner('❄️ 빙하기가 찾아왔어요! 나만 빼고 17명이 얼어버렸습니다.');
+
+    const clock = new THREE.Clock();
+    const dummy = new THREE.Object3D();
+    const camForward = new THREE.Vector3();
+    const camRight = new THREE.Vector3();
+    const moveDir = new THREE.Vector3();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.getElapsedTime();
+
+      // W: 앞, S: 뒤, D: 오른쪽, A: 왼쪽 (카메라 수평 기준)
+      const speed = 6.2;
+      let forwardInput = 0;
+      let rightInput = 0;
+      if (keys['KeyW'] || keys['ArrowUp']) forwardInput += 1;
+      if (keys['KeyS'] || keys['ArrowDown']) forwardInput -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) rightInput += 1;
+      if (keys['KeyA'] || keys['ArrowLeft']) rightInput -= 1;
+
+      const moving = forwardInput !== 0 || rightInput !== 0;
+      if (moving) {
+        camera.getWorldDirection(camForward);
+        camForward.y = 0;
+        if (camForward.lengthSq() < 1e-6) camForward.set(0, 0, -1);
+        camForward.normalize();
+
+        camRight.crossVectors(camForward, camera.up).normalize();
+
+        moveDir
+          .set(0, 0, 0)
+          .addScaledVector(camForward, forwardInput)
+          .addScaledVector(camRight, rightInput);
+
+        if (moveDir.lengthSq() > 0) {
+          moveDir.normalize();
+          player.position.x = THREE.MathUtils.clamp(player.position.x + moveDir.x * speed * dt, -11, 11);
+          player.position.z = THREE.MathUtils.clamp(player.position.z + moveDir.z * speed * dt, -11, 11);
+          player.rotation.y = Math.atan2(moveDir.x, moveDir.z);
+        }
+        walkPhase += dt * 11;
+      } else {
+        walkPhase = 0;
+      }
+
+      const { leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot } = player.userData;
+      if (workoutAnimTimer > 0) {
+        workoutAnimTimer -= dt;
+        const lift = Math.sin((0.35 - workoutAnimTimer) * Math.PI / 0.35) * 1.3;
+        leftArmPivot.rotation.x = -lift;
+        rightArmPivot.rotation.x = -lift;
+        leftLegPivot.rotation.x = lift * 0.4;
+        rightLegPivot.rotation.x = -lift * 0.4;
+      } else {
+        leftLegPivot.rotation.x = Math.sin(walkPhase) * 0.6;
+        rightLegPivot.rotation.x = -Math.sin(walkPhase) * 0.6;
+        leftArmPivot.rotation.x = -Math.sin(walkPhase) * 0.5;
+        rightArmPivot.rotation.x = Math.sin(walkPhase) * 0.5;
+      }
+
+      controls.target.lerp(new THREE.Vector3(player.position.x * 0.45, 1.2, player.position.z * 0.45), 0.1);
+
+      if (ufo.visible && ufoAbductTimer > 0) {
+        ufo.position.y = 4.6 + Math.sin(t * 6) * 0.35;
+        ufo.rotation.y += dt * 2.6;
+        ufoAbductTimer -= dt;
+        if (ufoAbductTimer <= 0) enterPrisonStage();
+      }
+
+      if ((stage === 3 || stage === 4) && prisonGroup.visible) {
+        for (let i = 0; i < COP_COUNT; i++) {
+          const c = copStates[i];
+          c.rotY = Math.sin(t * c.speed + c.phase) * 2.2;
+          dummy.position.set(c.x, 0.85, c.z);
+          dummy.rotation.set(0, c.rotY, 0);
+          dummy.updateMatrix();
+          copsInstanced.setMatrixAt(i, dummy.matrix);
+        }
+        copsInstanced.instanceMatrix.needsUpdate = true;
+
+        if (stage === 3 && !isAnyCopSpottingPlayer() && alertLevel > 0) {
+          alertLevel = Math.max(0, alertLevel - dt * 14);
+          syncHUD();
+        }
+      }
+
+      if (stage === 4 && chiefBoss.visible) {
+        chiefBoss.position.x = Math.sin(t * 1.3) * 3.8;
+        chiefBoss.rotation.y = Math.atan2(
+          player.position.x - chiefBoss.position.x,
+          player.position.z - (chiefBoss.position.z + prisonGroup.position.z)
+        );
+        bossBadge.rotation.y += dt * 3.0;
+      }
+
+      const pos = snowGeo.getAttribute('position');
+      for (let i = 0; i < snowCount; i++) {
+        let y = pos.getY(i) - dt * 2.2;
+        let x = pos.getX(i) + Math.sin(t + i) * dt * 0.6;
+        if (y < 0) {
+          y = 14;
+          x = (Math.random() - 0.5) * 34;
+        }
+        pos.setY(i, y);
+        pos.setX(i, x);
+      }
+      pos.needsUpdate = true;
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>

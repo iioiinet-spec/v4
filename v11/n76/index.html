@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>샨센부 3D RPG : 혈풍의 전장</title>
+<style>
+  :root {
+    --bg: #0b0b10;
+    --panel: rgba(20, 20, 28, 0.88);
+    --border: rgba(255, 255, 255, 0.14);
+    --blood: #e0283d;
+    --spirit: #2f95d6;
+    --gold: #f0b441;
+    --heal: #44d67d;
+    --text: #f0f0f5;
+    --muted: #9a9ab0;
+  }
+  * { box-sizing: border-box; user-select: none; font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; }
+  body { margin: 0; overflow: hidden; background: var(--bg); color: var(--text); }
+  #canvas-wrap { position: fixed; inset: 0; }
+
+  /* 상단 HUD */
+  .top-bar {
+    position: fixed; top: 14px; left: 14px; right: 14px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    pointer-events: none; gap: 12px; z-index: 10;
+  }
+  .hud-card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 14px; backdrop-filter: blur(8px);
+    min-width: 240px; pointer-events: auto;
+  }
+  .hud-title { font-size: 0.78rem; color: var(--muted); }
+  .hud-name { font-size: 1.05rem; font-weight: bold; display: flex; justify-content: space-between; align-items: center; margin: 2px 0 8px; }
+  .blood-badge {
+    font-size: 0.78rem; padding: 2px 8px; border-radius: 999px;
+    background: rgba(224, 40, 61, 0.2); border: 1px solid var(--blood); color: #ff7585;
+  }
+  .bar-row { margin-bottom: 7px; }
+  .bar-meta { display: flex; justify-content: space-between; font-size: 0.78rem; margin-bottom: 3px; }
+  .bar-track { height: 8px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; }
+  .bar-fill { height: 100%; transition: width 0.2s ease; }
+  .hp-fill { background: var(--blood); }
+  .sp-fill { background: var(--spirit); }
+  .stat-line { font-size: 0.78rem; color: var(--muted); }
+  .stat-line b { color: var(--text); }
+
+  .stage-box {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 16px; text-align: center; backdrop-filter: blur(8px);
+  }
+  .stage-box .stage-main { font-weight: bold; color: var(--gold); font-size: 0.95rem; }
+  .stage-box .stage-sub { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+
+  /* 로그 창 */
+  .log-panel {
+    position: fixed; left: 14px; bottom: 132px; width: 340px; max-height: 135px;
+    overflow-y: auto; background: rgba(12, 12, 18, 0.78); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 12px; font-size: 0.82rem; line-height: 1.45;
+    backdrop-filter: blur(6px); z-index: 10;
+  }
+  .log-panel p { margin: 0 0 4px; }
+  .c-blood { color: #ff6b7c; font-weight: bold; }
+  .c-gold { color: var(--gold); }
+  .c-heal { color: var(--heal); }
+
+  /* 하단 스킬 바 */
+  .skill-dock {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    display: flex; gap: 10px; z-index: 10; background: var(--panel);
+    padding: 10px; border-radius: 12px; border: 1px solid var(--border); backdrop-filter: blur(8px);
+  }
+  .skill-btn {
+    width: 148px; background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; color: var(--text); cursor: pointer; text-align: left;
+    transition: transform 0.12s, background 0.15s, border-color 0.15s;
+  }
+  .skill-btn:hover:not(:disabled) { transform: translateY(-2px); background: rgba(255,255,255,0.11); border-color: rgba(255,255,255,0.35); }
+  .skill-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .skill-btn.blood-btn { border-color: rgba(224, 40, 61, 0.5); }
+  .skill-top { font-size: 0.88rem; font-weight: bold; display: flex; justify-content: space-between; }
+  .skill-key { font-size: 0.72rem; color: var(--gold); }
+  .skill-desc { font-size: 0.72rem; color: var(--muted); margin-top: 3px; }
+
+  /* 모달 (강화 선택 / 게임오버 / 승리) */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72);
+    display: none; justify-content: center; align-items: center; z-index: 20; padding: 16px;
+  }
+  .modal {
+    background: #171720; border: 1px solid var(--border); border-radius: 14px;
+    padding: 24px; max-width: 520px; width: 100%; text-align: center;
+  }
+  .modal h2 { margin: 0 0 8px; color: var(--gold); }
+  .modal p { color: var(--muted); font-size: 0.9rem; margin: 0 0 18px; }
+  .choice-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .choice-btn {
+    background: #222230; border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 10px; color: var(--text); cursor: pointer; transition: 0.15s;
+  }
+  .choice-btn:hover { background: #2e2e40; border-color: var(--gold); transform: translateY(-2px); }
+  .primary-btn {
+    background: var(--blood); border: none; color: #fff; font-weight: bold;
+    padding: 12px 24px; border-radius: 8px; cursor: pointer; font-size: 0.95rem;
+  }
+  .help-tip {
+    position: fixed; right: 14px; bottom: 132px; background: rgba(12,12,18,0.72);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px;
+    font-size: 0.75rem; color: var(--muted); z-index: 10;
+  }
+</style>
+</head>
+<body>
+<div id="canvas-wrap"></div>
+
+<!-- 상단 HUD -->
+<div class="top-bar">
+  <div class="hud-card">
+    <div class="hud-title">유랑 혈검객</div>
+    <div class="hud-name">
+      <span>샨센부</span>
+      <span class="blood-badge" id="ui-blood">혈기 0 / 3</span>
+    </div>
+    <div class="bar-row">
+      <div class="bar-meta"><span>체력 (HP)</span><span id="ui-hp-txt">130 / 130</span></div>
+      <div class="bar-track"><div class="bar-fill hp-fill" id="ui-hp-bar" style="width:100%"></div></div>
+    </div>
+    <div class="bar-row">
+      <div class="bar-meta"><span>투기 (SP)</span><span id="ui-sp-txt">60 / 60</span></div>
+      <div class="bar-track"><div class="bar-fill sp-fill" id="ui-sp-bar" style="width:100%"></div></div>
+    </div>
+    <div class="stat-line">공격력 <b id="ui-atk">20</b> · 치명타 <b id="ui-crit">20%</b></div>
+  </div>
+
+  <div class="stage-box">
+    <div class="stage-main" id="ui-stage">제 1막 · 붉은 관문</div>
+    <div class="stage-sub" id="ui-objective">WASD 이동 · 적에게 다가가 전투하세요</div>
+  </div>
+
+  <div class="hud-card" id="enemy-hud" style="opacity:0.45;">
+    <div class="hud-title" id="ui-e-role">전장 목표</div>
+    <div class="hud-name"><span id="ui-e-name">흑철 반도</span></div>
+    <div class="bar-row">
+      <div class="bar-meta"><span>적 체력</span><span id="ui-e-hp-txt">90 / 90</span></div>
+      <div class="bar-track"><div class="bar-fill hp-fill" id="ui-e-hp-bar" style="width:100%"></div></div>
+    </div>
+    <div class="stat-line" id="ui-e-intent">거리를 좁혀 교전하세요</div>
+  </div>
+</div>
+
+<!-- 로그 -->
+<div class="log-panel" id="log"></div>
+<div class="help-tip">이동: WASD / 방향키 · 시점: 마우스 드래그 · 스킬: 1~4</div>
+
+<!-- 스킬 독 -->
+<div class="skill-dock">
+  <button class="skill-btn" id="btn-1" onclick="useSkill(1)">
+    <div class="skill-top"><span>🗡️ 발도 베기</span><span class="skill-key">[1]</span></div>
+    <div class="skill-desc">돌진 베기 · SP +15 · 혈기 +1</div>
+  </button>
+  <button class="skill-btn blood-btn" id="btn-2" onclick="useSkill(2)">
+    <div class="skill-top"><span style="color:#ff6b7c">🩸 혈풍참</span><span class="skill-key">[2]</span></div>
+    <div class="skill-desc">HP -12 · 혈기 3중첩 시 폭딜</div>
+  </button>
+  <button class="skill-btn" id="btn-3" onclick="useSkill(3)">
+    <div class="skill-top"><span>🛡️ 간파</span><span class="skill-key">[3]</span></div>
+    <div class="skill-desc">SP -15 · 적 공격 반격 + 혈기 +1</div>
+  </button>
+  <button class="skill-btn" id="btn-4" onclick="useSkill(4)">
+    <div class="skill-top"><span style="color:#44d67d">🌑 혈기 흡수</span><span class="skill-key">[4]</span></div>
+    <div class="skill-desc">SP -20 · 참격 피해만큼 HP 회복</div>
+  </button>
+</div>
+
+<!-- 스테이지 클리어 강화 / 엔딩 모달 -->
+<div class="overlay" id="overlay">
+  <div class="modal" id="modal-box"></div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// --- 씬 & 렌더러 설정 ---
+const container = document.getElementById('canvas-wrap');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0c0c14);
+scene.fog = new THREE.FogExp2(0x0c0c14, 0.022);
+
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 150);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+container.appendChild(renderer.domElement);
+
+// 조명
+const hemiLight = new THREE.HemisphereLight(0x8899cc, 0x221118, 0.9);
+scene.add(hemiLight);
+
+const dirLight = new THREE.DirectionalLight(0xffd2b8, 1.8);
+dirLight.position.set(14, 24, 12);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(1024, 1024);
+scene.add(dirLight);
+
+// 바닥 및 전장 장식
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(34, 48),
+  new THREE.MeshStandardMaterial({ color: 0x191924, roughness: 0.85, metalness: 0.15 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const ring = new THREE.Mesh(
+  new THREE.RingGeometry(10.5, 11.1, 48),
+  new THREE.MeshBasicMaterial({ color: 0x8a1c29, side: THREE.DoubleSide })
+);
+ring.rotation.x = -Math.PI / 2;
+ring.position.y = 0.02;
+scene.add(ring);
+
+// 기둥 장식
+const pillars = [];
+for (let i = 0; i < 8; i++) {
+  const angle = (i / 8) * Math.PI * 2;
+  const p = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.65, 5.5, 10),
+    new THREE.MeshStandardMaterial({ color: 0x252534, roughness: 0.7 })
+  );
+  p.position.set(Math.cos(angle) * 16, 2.75, Math.sin(angle) * 16);
+  p.castShadow = true;
+  p.receiveShadow = true;
+  scene.add(p);
+  pillars.push(p);
+}
+
+// --- 3D 캐릭터(샨센부) 생성 ---
+function createShansenbuMesh() {
+  const group = new THREE.Group();
+
+  // 망토/몸통
+  const body = new THREE.Mesh(
+    new THREE.ConeGeometry(0.65, 1.8, 8),
+    new THREE.MeshStandardMaterial({ color: 0x8f1624, roughness: 0.6 })
+  );
+  body.position.y = 1.0;
+  body.castShadow = true;
+  group.add(body);
+
+  // 머리 & 삿갓/두건
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.34, 16, 16),
+    new THREE.MeshStandardMaterial({ color: 0xead2c2, roughness: 0.5 })
+  );
+  head.position.y = 2.1;
+  head.castShadow = true;
+  group.add(head);
+
+  const hat = new THREE.Mesh(
+    new THREE.ConeGeometry(0.95, 0.42, 16),
+    new THREE.MeshStandardMaterial({ color: 0x1c1c26, roughness: 0.7 })
+  );
+  hat.position.y = 2.42;
+  hat.castShadow = true;
+  group.add(hat);
+
+  // 혈검 (붉은 검)
+  const swordPivot = new THREE.Group();
+  swordPivot.position.set(0.65, 1.35, 0.2);
+  const blade = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.12, 2.1),
+    new THREE.MeshStandardMaterial({
+      color: 0xff2a42,
+      emissive: 0x990b1d,
+      emissiveIntensity: 0.7,
+      metalness: 0.8,
+      roughness: 0.2
+    })
+  );
+  blade.position.z = 0.85;
+  blade.castShadow = true;
+  swordPivot.add(blade);
+  group.add(swordPivot);
+
+  group.userData.swordPivot = swordPivot;
+  group.userData.body = body;
+  return group;
+}
+
+// --- 3D 적 생성 ---
+function createEnemyMesh(colorHex, scale = 1) {
+  const group = new THREE.Group();
+  const torso = new THREE.Mesh(
+    new THREE.BoxGeometry(1.1 * scale, 1.7 * scale, 0.9 * scale),
+    new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.55, metalness: 0.3 })
+  );
+  torso.position.y = 1.0 * scale;
+  torso.castShadow = true;
+  group.add(torso);
+
+  const helm = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(0.45 * scale),
+    new THREE.MeshStandardMaterial({ color: 0x2c2c38, emissive: colorHex, emissiveIntensity: 0.25 })
+  );
+  helm.position.y = 2.15 * scale;
+  helm.castShadow = true;
+  group.add(helm);
+
+  return group;
+}
+
+// 검기 이펙트 메시
+const slashEffect = new THREE.Mesh(
+  new THREE.RingGeometry(1.2, 2.4, 24, 1, -Math.PI * 0.45, Math.PI * 0.9),
+  new THREE.MeshBasicMaterial({ color: 0xff3b52, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+);
+slashEffect.rotation.x = -Math.PI / 2;
+slashEffect.position.y = 1.2;
+scene.add(slashEffect);
+
+// --- 게임 데이터 ---
+const STAGES = [
+  { name: '제 1막 · 붉은 관문', enemyName: '흑철 반도', role: '타락한 수문장', hp: 90, atk: 13, color: 0x566573, scale: 1.0 },
+  { name: '제 2막 · 핏빛 대나무숲', enemyName: '무영검 카게', role: '그림자 자객', hp: 125, atk: 17, color: 0x6c3483, scale: 1.05 },
+  { name: '제 3막 · 붕괴된 신전', enemyName: '아수라 석상', role: '저주받은 수호자', hp: 170, atk: 21, color: 0xb9770e, scale: 1.35 },
+  { name: '최종막 · 천마의 제단', enemyName: '진홍 패왕 귀무라', role: '혈검의 숙적', hp: 235, atk: 26, color: 0xc0392b, scale: 1.5 }
+];
+
+let state = {};
+let playerMesh = createShansenbuMesh();
+scene.add(playerMesh);
+let enemyMesh = null;
+
+function initGame() {
+  state = {
+    stageIdx: 0,
+    hp: 130, maxHp: 130,
+    sp: 60, maxSp: 60,
+    atk: 20, crit: 0.2,
+    blood: 0,
+    enemy: null,
+    enemyIntent: 'normal',
+    busy: false,
+    parrying: false,
+    slashAnim: 0
+  };
+  document.getElementById('log').innerHTML = '';
+  document.getElementById('overlay').style.display = 'none';
+  playerMesh.position.set(0, 0, 5.5);
+  playerMesh.rotation.y = Math.PI;
+  log('유랑 혈검객 <b>샨센부</b>가 3D 전장에 내려섰습니다.', 'c-gold');
+  spawnStage(0);
+}
+
+function spawnStage(idx) {
+  if (enemyMesh) scene.remove(enemyMesh);
+  const cfg = STAGES[idx];
+  state.stageIdx = idx;
+  state.enemy = {
+    name: cfg.enemyName,
+    role: cfg.role,
+    hp: cfg.hp,
+    maxHp: cfg.hp,
+    atk: cfg.atk
+  };
+  state.parrying = false;
+  enemyMesh = createEnemyMesh(cfg.color, cfg.scale);
+  enemyMesh.position.set(0, 0, -5.5);
+  scene.add(enemyMesh);
+
+  pickEnemyIntent();
+  updateHUD();
+  log(`<b>${cfg.name}</b> — <b>${cfg.enemyName}</b> 출현!`, 'c-gold');
+}
+
+function pickEnemyIntent() {
+  const r = Math.random();
+  if (r < 0.6) state.enemyIntent = 'normal';
+  else if (r < 0.88) state.enemyIntent = 'heavy';
+  else state.enemyIntent = 'guard';
+  updateHUD();
+}
+
+function getDistanceToEnemy() {
+  if (!enemyMesh) return 999;
+  return playerMesh.position.distanceTo(enemyMesh.position);
+}
+
+function triggerSlashEffect(colorHex = 0xff3b52, scale = 1.2) {
+  slashEffect.material.color.setHex(colorHex);
+  slashEffect.position.copy(playerMesh.position);
+  slashEffect.position.y = 1.25;
+  slashEffect.rotation.z = playerMesh.rotation.y;
+  slashEffect.scale.setScalar(scale);
+  state.slashAnim = 1.0;
+}
+
+function calcDamage(mult = 1) {
+  let dmg = state.atk * mult + (Math.random() * 5 - 2);
+  const isCrit = Math.random() < state.crit;
+  if (isCrit) dmg *= 1.5;
+  return { dmg: Math.max(1, Math.round(dmg)), isCrit };
+}
+
+window.useSkill = function(num) {
+  if (state.busy || !state.enemy || state.enemy.hp <= 0) return;
+
+  const dist = getDistanceToEnemy();
+  if (dist > 5.2 && num !== 3) {
+    log('적이 너무 멀리 있습니다! (WASD로 다가가세요)', 'c-gold');
+    return;
+  }
+
+  // 적을 향해 회전
+  if (enemyMesh) {
+    const dx = enemyMesh.position.x - playerMesh.position.x;
+    const dz = enemyMesh.position.z - playerMesh.position.z;
+    playerMesh.rotation.y = Math.atan2(dx, dz);
+  }
+
+  const guardMult = state.enemyIntent === 'guard' ? 0.5 : 1.0;
+
+  if (num === 1) {
+    const { dmg, isCrit } = calcDamage(1.0);
+    const finalDmg = Math.max(1, Math.round(dmg * guardMult));
+    state.enemy.hp = Math.max(0, state.enemy.hp - finalDmg);
+    state.sp = Math.min(state.maxSp, state.sp + 15);
+    state.blood = Math.min(3, state.blood + 1);
+    triggerSlashEffect(0xff4757, 1.1);
+    log(`🗡️ <b>발도 베기</b>! ${finalDmg} 피해${isCrit ? ' (치명타!)' : ''} · 혈기 +1`);
+  } else if (num === 2) {
+    if (state.hp <= 12) {
+      log('체력이 부족해 혈풍참을 쓸 수 없습니다!', 'c-gold');
+      return;
+    }
+    state.hp -= 12;
+    const isFullBlood = state.blood === 3;
+    const { dmg, isCrit } = calcDamage(isFullBlood ? 2.4 : 1.55);
+    const finalDmg = Math.max(1, Math.round(dmg * guardMult));
+    state.enemy.hp = Math.max(0, state.enemy.hp - finalDmg);
+    triggerSlashEffect(0xff1e38, isFullBlood ? 2.1 : 1.45);
+    if (isFullBlood) {
+      state.blood = 0;
+      log(`🩸 <b>진·혈풍참 폭발!!</b> ${finalDmg} 치명 피해${isCrit ? ' (치명타!)' : ''}!`, 'c-blood');
+    } else {
+      log(`🩸 <b>혈풍참</b>! 피를 대가로 ${finalDmg} 피해를 입혔습니다.`, 'c-blood');
+    }
+  } else if (num === 3) {
+    if (state.sp < 15) {
+      log('투기(SP)가 부족합니다!', 'c-gold');
+      return;
+    }
+    state.sp -= 15;
+    state.parrying = true;
+    log('🛡️ 샨센부가 <b>간파</b> 자세를 취합니다! 적의 공격을 노리세요.', 'c-gold');
+  } else if (num === 4) {
+    if (state.sp < 20) {
+      log('투기(SP)가 부족합니다!', 'c-gold');
+      return;
+    }
+    state.sp -= 20;
+    const { dmg } = calcDamage(0.95);
+    const finalDmg = Math.max(1, Math.round(dmg * guardMult));
+    const heal = Math.round(finalDmg * 0.8) + 8;
+    state.enemy.hp = Math.max(0, state.enemy.hp - finalDmg);
+    state.hp = Math.min(state.maxHp, state.hp + heal);
+    triggerSlashEffect(0x44d67d, 1.2);
+    log(`🌑 <b>혈기 흡수</b>! ${finalDmg} 피해 + HP <b>+${heal}</b> 회복`, 'c-heal');
+  }
+
+  updateHUD();
+  if (state.enemy.hp <= 0) {
+    onEnemyDefeated();
+    return;
+  }
+
+  state.busy = true;
+  setTimeout(enemyAct, 500);
+};
+
+function enemyAct() {
+  if (!state.enemy || state.enemy.hp <= 0) {
+    state.busy = false;
+    return;
+  }
+
+  const dist = getDistanceToEnemy();
+  // 적이 플레이어 쪽으로 약간 접근
+  if (dist > 3.2 && enemyMesh) {
+    const dir = new THREE.Vector3().subVectors(playerMesh.position, enemyMesh.position).setY(0).normalize();
+    enemyMesh.position.addScaledVector(dir, 1.4);
+  }
+
+  if (state.enemyIntent === 'guard') {
+    state.enemy.hp = Math.min(state.enemy.maxHp, state.enemy.hp + 10);
+    log(`🛡️ ${state.enemy.name}이(가) 방어 태세로 HP를 10 회복했습니다.`);
+    state.parrying = false;
+  } else if (getDistanceToEnemy() <= 5.5) {
+    let raw = state.enemyIntent === 'heavy' ? Math.round(state.enemy.atk * 1.6) : state.enemy.atk;
+    raw = Math.max(1, Math.round(raw + (Math.random() * 4 - 1)));
+
+    if (state.parrying) {
+      const counter = Math.round(state.atk * 1.45);
+      state.enemy.hp = Math.max(0, state.enemy.hp - counter);
+      state.blood = Math.min(3, state.blood + 1);
+      state.parrying = false;
+      triggerSlashEffect(0xffd166, 1.5);
+      log(`⚡ <b>간파 반격 성공!</b> ${counter} 피해 + 혈기 +1!`, 'c-blood');
+    } else {
+      state.hp = Math.max(0, state.hp - raw);
+      log(`💥 ${state.enemy.name}의 공격! 샨센부가 <b>${raw}</b> 피해를 입었습니다.`);
+    }
+  } else {
+    log(`${state.enemy.name}이(가) 거리를 좁히며 노려봅니다.`);
+    state.parrying = false;
+  }
+
+  updateHUD();
+  state.busy = false;
+
+  if (state.enemy.hp <= 0) {
+    onEnemyDefeated();
+    return;
+  }
+  if (state.hp <= 0) {
+    showEndModal(false);
+    return;
+  }
+  pickEnemyIntent();
+}
+
+function onEnemyDefeated() {
+  log(`🎉 <b>${state.enemy.name}</b> 처치!`, 'c-gold');
+  if (state.stageIdx >= STAGES.length - 1) {
+    showEndModal(true);
+  } else {
+    showUpgradeModal();
+  }
+}
+
+function showUpgradeModal() {
+  const modal = document.getElementById('modal-box');
+  modal.innerHTML = `
+    <h2>전장 돌파 · 혈기 각성</h2>
+    <p>다음 막으로 향하기 전 샨센부의 능력을 강화하세요.</p>
+    <div class="choice-grid">
+      <button class="choice-btn" id="up-1"><b>🔥 휴식</b><br><span style="font-size:0.78rem;color:#9a9ab0">HP +50, SP +30</span></button>
+      <button class="choice-btn" id="up-2"><b>⚒️ 혈검 연마</b><br><span style="font-size:0.78rem;color:#9a9ab0">공격력 +6</span></button>
+      <button class="choice-btn" id="up-3"><b>👁️ 살기 개방</b><br><span style="font-size:0.78rem;color:#9a9ab0">최대HP +25, 치명타 +10%</span></button>
+    </div>
+  `;
+  document.getElementById('overlay').style.display = 'flex';
+  document.getElementById('up-1').onclick = () => {
+    state.hp = Math.min(state.maxHp, state.hp + 50);
+    state.sp = Math.min(state.maxSp, state.sp + 30);
+    nextStage();
+  };
+  document.getElementById('up-2').onclick = () => {
+    state.atk += 6;
+    nextStage();
+  };
+  document.getElementById('up-3').onclick = () => {
+    state.maxHp += 25;
+    state.hp += 25;
+    state.crit = Math.min(0.85, state.crit + 0.1);
+    nextStage();
+  };
+}
+
+function nextStage() {
+  document.getElementById('overlay').style.display = 'none';
+  playerMesh.position.set(0, 0, 6);
+  spawnStage(state.stageIdx + 1);
+}
+
+function showEndModal(victory) {
+  const modal = document.getElementById('modal-box');
+  modal.innerHTML = victory
+    ? `<h2>👑 혈풍의 전설 완성</h2><p>천마의 제단을 평정하고 샨센부의 이름을 전장에 새겼습니다.</p><button class="primary-btn" id="retry-btn">다시 플레이</button>`
+    : `<h2>💀 샨센부가 쓰러졌습니다</h2><p>붉은 검이 땅에 떨어졌습니다. 다시 도전하시겠습니까?</p><button class="primary-btn" id="retry-btn">다시 도전</button>`;
+  document.getElementById('overlay').style.display = 'flex';
+  document.getElementById('retry-btn').onclick = initGame;
+}
+
+function updateHUD() {
+  document.getElementById('ui-blood').textContent = `혈기 ${state.blood} / 3`;
+  document.getElementById('ui-hp-txt').textContent = `${state.hp} / ${state.maxHp}`;
+  document.getElementById('ui-hp-bar').style.width = `${(state.hp / state.maxHp) * 100}%`;
+  document.getElementById('ui-sp-txt').textContent = `${state.sp} / ${state.maxSp}`;
+  document.getElementById('ui-sp-bar').style.width = `${(state.sp / state.maxSp) * 100}%`;
+  document.getElementById('ui-atk').textContent = state.atk;
+  document.getElementById('ui-crit').textContent = `${Math.round(state.crit * 100)}%`;
+
+  if (state.stageIdx < STAGES.length) {
+    document.getElementById('ui-stage').textContent = STAGES[state.stageIdx].name;
+  }
+  const dist = getDistanceToEnemy();
+  document.getElementById('ui-objective').textContent =
+    dist <= 5.2 ? '교전 사거리 진입! 스킬로 공격하세요' : `WASD로 적에게 다가가세요 (거리 ${dist.toFixed(1)}m)`;
+
+  const eCard = document.getElementById('enemy-hud');
+  if (state.enemy) {
+    eCard.style.opacity = dist <= 11 ? '1' : '0.5';
+    document.getElementById('ui-e-role').textContent = state.enemy.role;
+    document.getElementById('ui-e-name').textContent = state.enemy.name;
+    document.getElementById('ui-e-hp-txt').textContent = `${state.enemy.hp} / ${state.enemy.maxHp}`;
+    document.getElementById('ui-e-hp-bar').style.width = `${(state.enemy.hp / state.enemy.maxHp) * 100}%`;
+    const intentMap = {
+      normal: `다음 행동: 일반 공격 (~${state.enemy.atk})`,
+      heavy: `다음 행동: 🔥 필살 강타 (~${Math.round(state.enemy.atk * 1.6)})`,
+      guard: `다음 행동: 🛡️ 방어 태세 (피해 감소 + 회복)`
+    };
+    document.getElementById('ui-e-intent').textContent = intentMap[state.enemyIntent];
+  }
+}
+
+function log(msg, cls = '') {
+  const box = document.getElementById('log');
+  const p = document.createElement('p');
+  if (cls) p.className = cls;
+  p.innerHTML = msg;
+  box.appendChild(p);
+  box.scrollTop = box.scrollHeight;
+}
+
+// --- 입력 처리 (이동 + 카메라 드래그 + 단축키) ---
+const keys = {};
+window.addEventListener('keydown', (e) => {
+  keys[e.key.toLowerCase()] = true;
+  if (['1', '2', '3', '4'].includes(e.key)) useSkill(Number(e.key));
+});
+window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+let camYaw = 0, camPitch = 0.58, dragging = false, prevX = 0, prevY = 0;
+renderer.domElement.addEventListener('pointerdown', (e) => { dragging = true; prevX = e.clientX; prevY = e.clientY; });
+window.addEventListener('pointerup', () => { dragging = false; });
+window.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  camYaw -= (e.clientX - prevX) * 0.007;
+  camPitch = Math.max(0.22, Math.min(1.15, camPitch + (e.clientY - prevY) * 0.005));
+  prevX = e.clientX; prevY = e.clientY;
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// --- 애니메이션 루프 ---
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  const t = clock.elapsedTime;
+
+  if (!state.busy && state.hp > 0) {
+    let moveX = 0, moveZ = 0;
+    if (keys['w'] || keys['arrowup']) moveZ -= 1;
+    if (keys['s'] || keys['arrowdown']) moveZ += 1;
+    if (keys['a'] || keys['arrowleft']) moveX -= 1;
+    if (keys['d'] || keys['arrowright']) moveX += 1;
+
+    if (moveX !== 0 || moveZ !== 0) {
+      const len = Math.hypot(moveX, moveZ);
+      moveX /= len; moveZ /= len;
+      const forward = new THREE.Vector3(Math.sin(camYaw), 0, Math.cos(camYaw));
+      const right = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
+      const step = new THREE.Vector3()
+        .addScaledVector(forward, moveZ)
+        .addScaledVector(right, moveX)
+        .multiplyScalar(7.5 * dt);
+
+      playerMesh.position.add(step);
+      // 전장 반경 제한
+      const r = Math.hypot(playerMesh.position.x, playerMesh.position.z);
+      if (r > 15.2) {
+        playerMesh.position.x *= 15.2 / r;
+        playerMesh.position.z *= 15.2 / r;
+      }
+      playerMesh.rotation.y = Math.atan2(step.x, step.z);
+      playerMesh.position.y = Math.abs(Math.sin(t * 12)) * 0.08;
+      updateHUD();
+    } else {
+      playerMesh.position.y = 0;
+    }
+  }
+
+  // 간파 자세 시각 효과
+  if (state.parrying) {
+    playerMesh.userData.swordPivot.rotation.z = Math.PI * 0.45;
+  } else {
+    playerMesh.userData.swordPivot.rotation.z = Math.sin(t * 3) * 0.08;
+  }
+
+  // 참격 이펙트 페이드아웃
+  if (state.slashAnim > 0) {
+    state.slashAnim = Math.max(0, state.slashAnim - dt * 3.5);
+    slashEffect.material.opacity = state.slashAnim * 0.9;
+    slashEffect.rotation.y += dt * 14;
+  }
+
+  // 카메라 추적
+  const distCam = 11.5;
+  const cx = playerMesh.position.x + Math.sin(camYaw) * Math.cos(camPitch) * distCam;
+  const cy = playerMesh.position.y + Math.sin(camPitch) * distCam;
+  const cz = playerMesh.position.z + Math.cos(camYaw) * Math.cos(camPitch) * distCam;
+  camera.position.lerp(new THREE.Vector3(cx, cy, cz), 0.14);
+  camera.lookAt(playerMesh.position.x, 1.4, playerMesh.position.z);
+
+  renderer.render(scene, camera);
+}
+
+initGame();
+animate();
+</script>
+</body>
+</html>

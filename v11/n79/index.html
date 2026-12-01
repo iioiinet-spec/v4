@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>로봇청소기 방 청소 게임</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", Apple SD Gothic Neo, Malgun Gothic, sans-serif;
+      background: #181b20;
+      color: #f4f6f8;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      gap: 12px;
+      padding: 16px;
+    }
+    .hud {
+      width: 960px;
+      max-width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      background: #232830;
+      padding: 12px 18px;
+      border-radius: 12px;
+      font-size: 15px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    }
+    .hud-stats {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .hud span strong { color: #4fd1c5; }
+    button {
+      background: #38b2ac;
+      color: #0f172a;
+      border: none;
+      padding: 10px 18px;
+      font-size: 14px;
+      font-weight: 700;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.08s ease;
+    }
+    button:hover:not(:disabled) { background: #4fd1c5; }
+    button:active:not(:disabled) { transform: scale(0.98); }
+    button:disabled {
+      background: #374151;
+      color: #9ca3af;
+      cursor: not-allowed;
+    }
+    button.ai-active {
+      background: #f59e0b;
+      color: #0f172a;
+    }
+    button.ai-active:hover {
+      background: #fbbf24;
+    }
+    .canvas-wrap {
+      position: relative;
+      width: 960px;
+      max-width: 100%;
+      aspect-ratio: 4 / 3;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #efe6d5;
+      border-radius: 14px;
+      border: 4px solid #3a414d;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(18, 22, 28, 0.82);
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      text-align: center;
+      padding: 24px;
+    }
+    .overlay.hidden { display: none; }
+    .overlay h1 { font-size: 26px; color: #ffffff; }
+    .overlay p { font-size: 15px; color: #cbd5e1; line-height: 1.5; }
+    .upgrades {
+      width: 960px;
+      max-width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    @media (max-width: 680px) {
+      .upgrades { grid-template-columns: 1fr; }
+    }
+    .upgrade-card {
+      background: #232830;
+      border: 1px solid #333b48;
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    }
+    .upgrade-info {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .upgrade-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+    .upgrade-sub {
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .upgrade-btn {
+      padding: 8px 12px;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .hint { font-size: 13px; color: #94a3b8; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div class="hud-stats">
+      <span>청소율: <strong id="progress">0%</strong></span>
+      <span>점수: <strong id="score">0</strong></span>
+      <span>배터리: <strong id="battery">100%</strong></span>
+    </div>
+    <button id="aiBtn" type="button">AI 모드: 끄기</button>
+  </div>
+
+  <div class="canvas-wrap">
+    <canvas id="game" width="960" height="720"></canvas>
+    <div class="overlay" id="overlay">
+      <h1 id="overlayTitle">로봇청소기 방 청소 게임</h1>
+      <p id="overlayDesc">
+        방향키(↑ ↓ ← →) 또는 WASD로 움직이거나, <strong>AI 모드</strong>로 자동 청소를 돌려보세요!<br />
+        얻은 점수로 흡입력·배터리·속도를 업그레이드하며 넓어진 방을 깔끔하게 청소하세요.
+      </p>
+      <button id="startBtn" type="button">게임 시작</button>
+    </div>
+  </div>
+
+  <div class="upgrades">
+    <div class="upgrade-card">
+      <div class="upgrade-info">
+        <span class="upgrade-title">흡입력 강화 <span id="suctionLv">Lv.1</span></span>
+        <span class="upgrade-sub">먼지 흡입 반경 증가</span>
+      </div>
+      <button class="upgrade-btn" id="upgradeSuction" type="button" data-upgrade="suction"></button>
+    </div>
+
+    <div class="upgrade-card">
+      <div class="upgrade-info">
+        <span class="upgrade-title">배터리 효율 <span id="batteryLv">Lv.1</span></span>
+        <span class="upgrade-sub">소모 감소 · 충전 속도 증가</span>
+      </div>
+      <button class="upgrade-btn" id="upgradeBattery" type="button" data-upgrade="battery"></button>
+    </div>
+
+    <div class="upgrade-card">
+      <div class="upgrade-info">
+        <span class="upgrade-title">모터 속도 <span id="speedLv">Lv.1</span></span>
+        <span class="upgrade-sub">기본·터보 이동 속도 증가</span>
+      </div>
+      <button class="upgrade-btn" id="upgradeSpeed" type="button" data-upgrade="speed"></button>
+    </div>
+  </div>
+
+  <div class="hint">조작: 방향키 / WASD 이동 · 스페이스바: 터보 · 1/2/3: 업그레이드 · G 또는 버튼: AI 자동 청소</div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const progressEl = document.getElementById("progress");
+    const scoreEl = document.getElementById("score");
+    const batteryEl = document.getElementById("battery");
+    const overlay = document.getElementById("overlay");
+    const overlayTitle = document.getElementById("overlayTitle");
+    const overlayDesc = document.getElementById("overlayDesc");
+    const startBtn = document.getElementById("startBtn");
+    const aiBtn = document.getElementById("aiBtn");
+
+    const suctionLvEl = document.getElementById("suctionLv");
+    const batteryLvEl = document.getElementById("batteryLv");
+    const speedLvEl = document.getElementById("speedLv");
+    const upgradeSuctionBtn = document.getElementById("upgradeSuction");
+    const upgradeBatteryBtn = document.getElementById("upgradeBattery");
+    const upgradeSpeedBtn = document.getElementById("upgradeSpeed");
+
+    const MAX_LV = 5;
+    const BASE_COSTS = { suction: 120, battery: 150, speed: 130 };
+
+    const keys = {};
+    window.addEventListener("keydown", (e) => {
+      const k = e.key.toLowerCase();
+      keys[k] = true;
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
+        e.preventDefault();
+      }
+      if (k === "g" && running) {
+        setAiMode(!aiMode);
+      }
+      if (["arrowleft", "arrowright", "arrowup", "arrowdown", "w", "a", "s", "d"].includes(k) && aiMode) {
+        setAiMode(false);
+      }
+      if (running) {
+        if (k === "1") buyUpgrade("suction");
+        if (k === "2") buyUpgrade("battery");
+        if (k === "3") buyUpgrade("speed");
+      }
+    });
+    window.addEventListener("keyup", (e) => {
+      keys[e.key.toLowerCase()] = false;
+    });
+
+    const dock = { x: 24, y: 315, w: 48, h: 90 };
+
+    const obstacles = [
+      { x: 180, y: 140, w: 190, h: 85, label: "소파" },
+      { x: 580, y: 160, w: 130, h: 130, label: "테이블" },
+      { x: 310, y: 440, w: 220, h: 80, label: "장식장" },
+      { x: 700, y: 470, w: 110, h: 100, label: "화분" },
+      { x: 140, y: 520, w: 100, h: 95, label: "책장" }
+    ];
+
+    let robot, dusts, score, battery, totalDust, running, hitCooldown, charging, aiMode, aiTurnDir, aiReturningToDock;
+    let levels = { suction: 1, battery: 1, speed: 1 };
+
+    function getUpgradeCost(type) {
+      return BASE_COSTS[type] * levels[type];
+    }
+
+    function getSuctionRadius() {
+      return robot.r + 12 + (levels.suction - 1) * 9;
+    }
+
+    function getMoveSpeeds() {
+      const base = 3.5 + (levels.speed - 1) * 0.55;
+      const turbo = 5.5 + (levels.speed - 1) * 0.75;
+      return { base, turbo };
+    }
+
+    function getBatteryRates() {
+      const drainFactor = Math.max(0.45, 1 - (levels.battery - 1) * 0.13);
+      const chargeRate = 0.35 + (levels.battery - 1) * 0.12;
+      return {
+        normalDrain: 0.015 * drainFactor,
+        turboDrain: 0.04 * drainFactor,
+        chargeRate
+      };
+    }
+
+    function updateUpgradeUI() {
+      suctionLvEl.textContent = `Lv.${levels.suction}`;
+      batteryLvEl.textContent = `Lv.${levels.battery}`;
+      speedLvEl.textContent = `Lv.${levels.speed}`;
+
+      const configs = [
+        { type: "suction", btn: upgradeSuctionBtn },
+        { type: "battery", btn: upgradeBatteryBtn },
+        { type: "speed", btn: upgradeSpeedBtn }
+      ];
+
+      for (const { type, btn } of configs) {
+        if (levels[type] >= MAX_LV) {
+          btn.textContent = "최대 레벨";
+          btn.disabled = true;
+        } else {
+          const cost = getUpgradeCost(type);
+          btn.textContent = `강화 (${cost}점)`;
+          btn.disabled = !running || score < cost;
+        }
+      }
+    }
+
+    function buyUpgrade(type) {
+      if (!running || levels[type] >= MAX_LV) return;
+      const cost = getUpgradeCost(type);
+      if (score < cost) return;
+      score -= cost;
+      levels[type] += 1;
+      updateHud();
+    }
+
+    for (const btn of [upgradeSuctionBtn, upgradeBatteryBtn, upgradeSpeedBtn]) {
+      btn.addEventListener("click", () => {
+        buyUpgrade(btn.dataset.upgrade);
+      });
+    }
+
+    function setAiMode(enabled) {
+      aiMode = enabled;
+      if (!aiMode) {
+        aiReturningToDock = false;
+      }
+      aiBtn.textContent = `AI 모드: ${aiMode ? "켜기" : "끄기"}`;
+      aiBtn.classList.toggle("ai-active", aiMode);
+    }
+
+    aiBtn.addEventListener("click", () => {
+      if (!running) return;
+      setAiMode(!aiMode);
+    });
+
+    function createDusts() {
+      const list = [];
+      const spacing = 30;
+      for (let x = 45; x <= canvas.width - 45; x += spacing) {
+        for (let y = 45; y <= canvas.height - 45; y += spacing) {
+          const jitterX = x + (Math.random() - 0.5) * 9;
+          const jitterY = y + (Math.random() - 0.5) * 9;
+          const insideObstacle = obstacles.some(
+            (o) =>
+              jitterX > o.x - 10 &&
+              jitterX < o.x + o.w + 10 &&
+              jitterY > o.y - 10 &&
+              jitterY < o.y + o.h + 10
+          );
+          const nearDock =
+            jitterX > dock.x - 15 &&
+            jitterX < dock.x + dock.w + 25 &&
+            jitterY > dock.y - 15 &&
+            jitterY < dock.y + dock.h + 15;
+          if (!insideObstacle && !nearDock) {
+            list.push({
+              x: jitterX,
+              y: jitterY,
+              r: 3.5 + Math.random() * 2,
+              cleaned: false
+            });
+          }
+        }
+      }
+      return list;
+    }
+
+    function resetGame() {
+      robot = { x: 105, y: 360, r: 24, angle: 0 };
+      dusts = createDusts();
+      totalDust = dusts.length;
+      score = 0;
+      battery = 100;
+      hitCooldown = 0;
+      charging = false;
+      levels = { suction: 1, battery: 1, speed: 1 };
+      aiTurnDir = 1;
+      aiReturningToDock = false;
+      setAiMode(false);
+      running = true;
+      updateHud();
+      overlay.classList.add("hidden");
+    }
+
+    function updateHud() {
+      const cleanedCount = dusts.filter((d) => d.cleaned).length;
+      const pct = totalDust > 0 ? Math.round((cleanedCount / totalDust) * 100) : 100;
+      progressEl.textContent = `${pct}%`;
+      scoreEl.textContent = score;
+      batteryEl.textContent = `${Math.max(0, Math.ceil(battery))}%${charging ? " (충전 중)" : ""}`;
+      updateUpgradeUI();
+    }
+
+    function circleRectCollide(cx, cy, cr, rect) {
+      const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+      const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+      const dx = cx - closestX;
+      const dy = cy - closestY;
+      return dx * dx + dy * dy < cr * cr;
+    }
+
+    function normalizeAngle(a) {
+      while (a > Math.PI) a -= Math.PI * 2;
+      while (a < -Math.PI) a += Math.PI * 2;
+      return a;
+    }
+
+    function isPointBlocked(px, py, margin = 10) {
+      if (px < robot.r + margin || px > canvas.width - robot.r - margin) return true;
+      if (py < robot.r + margin || py > canvas.height - robot.r - margin) return true;
+      return obstacles.some((o) =>
+        circleRectCollide(px, py, robot.r + margin, o)
+      );
+    }
+
+    function computeAiVelocity(baseSpeed) {
+      if (battery <= 25) {
+        aiReturningToDock = true;
+      } else if (battery >= 85) {
+        aiReturningToDock = false;
+      }
+
+      const dockTargetX = dock.x + dock.w + robot.r + 6;
+      const dockTargetY = dock.y + dock.h / 2;
+
+      if (aiReturningToDock) {
+        if (charging) {
+          return { vx: 0, vy: 0, moving: false };
+        }
+        const desired = Math.atan2(dockTargetY - robot.y, dockTargetX - robot.x);
+        const frontBlocked = isPointBlocked(
+          robot.x + Math.cos(desired) * 34,
+          robot.y + Math.sin(desired) * 34,
+          6
+        );
+        const chosenAngle = frontBlocked ? desired + aiTurnDir * 0.85 : desired;
+        const diff = normalizeAngle(chosenAngle - robot.angle);
+        robot.angle = normalizeAngle(robot.angle + Math.sign(diff) * Math.min(Math.abs(diff), 0.14));
+        return {
+          vx: Math.cos(robot.angle) * baseSpeed,
+          vy: Math.sin(robot.angle) * baseSpeed,
+          moving: true
+        };
+      }
+
+      let nearestDust = null;
+      let bestDist = Infinity;
+      for (const d of dusts) {
+        if (d.cleaned) continue;
+        const dist = Math.hypot(d.x - robot.x, d.y - robot.y);
+        if (dist < bestDist) {
+          bestDist = dist;
+          nearestDust = d;
+        }
+      }
+
+      const lookAhead = 38;
+      const frontBlocked = isPointBlocked(
+        robot.x + Math.cos(robot.angle) * lookAhead,
+        robot.y + Math.sin(robot.angle) * lookAhead,
+        8
+      );
+      const leftBlocked = isPointBlocked(
+        robot.x + Math.cos(robot.angle - 0.65) * lookAhead,
+        robot.y + Math.sin(robot.angle - 0.65) * lookAhead,
+        6
+      );
+      const rightBlocked = isPointBlocked(
+        robot.x + Math.cos(robot.angle + 0.65) * lookAhead,
+        robot.y + Math.sin(robot.angle + 0.65) * lookAhead,
+        6
+      );
+
+      if (frontBlocked || (leftBlocked && rightBlocked)) {
+        if (!leftBlocked) aiTurnDir = -1;
+        else if (!rightBlocked) aiTurnDir = 1;
+        robot.angle = normalizeAngle(robot.angle + aiTurnDir * 0.16);
+      } else if (nearestDust && bestDist < 260) {
+        const toDust = Math.atan2(nearestDust.y - robot.y, nearestDust.x - robot.x);
+        const dustPathClear = !isPointBlocked(
+          robot.x + Math.cos(toDust) * 32,
+          robot.y + Math.sin(toDust) * 32,
+          6
+        );
+        if (dustPathClear) {
+          const diff = normalizeAngle(toDust - robot.angle);
+          robot.angle = normalizeAngle(robot.angle + Math.sign(diff) * Math.min(Math.abs(diff), 0.1));
+        }
+      } else {
+        robot.angle = normalizeAngle(robot.angle + (Math.random() - 0.5) * 0.04);
+      }
+
+      return {
+        vx: Math.cos(robot.angle) * baseSpeed,
+        vy: Math.sin(robot.angle) * baseSpeed,
+        moving: true
+      };
+    }
+
+    function endGame(won) {
+      running = false;
+      charging = false;
+      setAiMode(false);
+      updateUpgradeUI();
+      overlay.classList.remove("hidden");
+      if (won) {
+        overlayTitle.textContent = "청소 완료!";
+        overlayDesc.innerHTML = `방 안의 먼지를 모두 깨끗하게 치웠습니다.<br />최종 점수: <strong>${score}</strong>점 · 남은 배터리: <strong>${Math.ceil(battery)}%</strong>`;
+      } else {
+        overlayTitle.textContent = "배터리 방전!";
+        overlayDesc.innerHTML = `배터리가 모두 소모되었습니다.<br />달성 청소율: <strong>${progressEl.textContent}</strong> · 점수: <strong>${score}</strong>점`;
+      }
+      startBtn.textContent = "다시 하기";
+    }
+
+    function update() {
+      if (!running) return;
+
+      const speeds = getMoveSpeeds();
+      const rates = getBatteryRates();
+      const suctionRadius = getSuctionRadius();
+
+      let vx = 0;
+      let vy = 0;
+      let moving = false;
+      let turbo = false;
+
+      if (aiMode) {
+        const aiMove = computeAiVelocity(speeds.base);
+        vx = aiMove.vx;
+        vy = aiMove.vy;
+        moving = aiMove.moving;
+      } else {
+        if (keys["arrowleft"] || keys["a"]) vx -= 1;
+        if (keys["arrowright"] || keys["d"]) vx += 1;
+        if (keys["arrowup"] || keys["w"]) vy -= 1;
+        if (keys["arrowdown"] || keys["s"]) vy += 1;
+
+        moving = vx !== 0 || vy !== 0;
+        turbo = keys[" "] && moving;
+        const speed = turbo ? speeds.turbo : speeds.base;
+
+        if (moving) {
+          const len = Math.hypot(vx, vy);
+          vx = (vx / len) * speed;
+          vy = (vy / len) * speed;
+          robot.angle = Math.atan2(vy, vx);
+        }
+      }
+
+      const nextX = Math.max(robot.r + 8, Math.min(canvas.width - robot.r - 8, robot.x + vx));
+      const nextY = Math.max(robot.r + 8, Math.min(canvas.height - robot.r - 8, robot.y + vy));
+
+      let bumped = false;
+      if (!obstacles.some((o) => circleRectCollide(nextX, robot.y, robot.r, o))) {
+        robot.x = nextX;
+      } else {
+        bumped = true;
+      }
+
+      if (!obstacles.some((o) => circleRectCollide(robot.x, nextY, robot.r, o))) {
+        robot.y = nextY;
+      } else {
+        bumped = true;
+      }
+
+      if (bumped && aiMode) {
+        aiTurnDir *= -1;
+        robot.angle = normalizeAngle(robot.angle + aiTurnDir * 0.5);
+      }
+
+      if (hitCooldown > 0) hitCooldown--;
+      if (bumped && hitCooldown === 0) {
+        battery -= 4;
+        hitCooldown = 25;
+      }
+
+      const dockZone = {
+        x: dock.x - 10,
+        y: dock.y - 10,
+        w: dock.w + 26,
+        h: dock.h + 20
+      };
+      charging = circleRectCollide(robot.x, robot.y, robot.r, dockZone) && battery < 100;
+
+      if (charging) {
+        battery = Math.min(100, battery + rates.chargeRate);
+      } else {
+        battery -= turbo ? rates.turboDrain : rates.normalDrain;
+      }
+
+      for (const d of dusts) {
+        if (!d.cleaned) {
+          const dist = Math.hypot(robot.x - d.x, robot.y - d.y);
+          if (dist <= suctionRadius) {
+            d.cleaned = true;
+            score += 10;
+          }
+        }
+      }
+
+      updateHud();
+
+      if (dusts.every((d) => d.cleaned)) {
+        endGame(true);
+      } else if (battery <= 0) {
+        endGame(false);
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // 마루 라인
+      ctx.strokeStyle = "rgba(139, 105, 65, 0.16)";
+      ctx.lineWidth = 1;
+      for (let y = 36; y < canvas.height; y += 36) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+
+      // 충전 스테이션(도크)
+      ctx.fillStyle = charging ? "#dcfce7" : "#cbd5e1";
+      ctx.strokeStyle = charging ? "#16a34a" : "#0f766e";
+      ctx.lineWidth = charging ? 3.5 : 2.5;
+      ctx.beginPath();
+      ctx.roundRect(dock.x, dock.y, dock.w, dock.h, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = charging ? "#15803d" : "#0f172a";
+      ctx.font = "bold 13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("충전", dock.x + dock.w / 2, dock.y + dock.h / 2);
+
+      // 먼지
+      for (const d of dusts) {
+        if (!d.cleaned) {
+          ctx.fillStyle = "#7c6a58";
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 장애물
+      for (const o of obstacles) {
+        ctx.fillStyle = "#475569";
+        ctx.beginPath();
+        ctx.roundRect(o.x, o.y, o.w, o.h, 10);
+        ctx.fill();
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 14px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(o.label, o.x + o.w / 2, o.y + o.h / 2);
+      }
+
+      // 흡입 범위 가이드(레벨 2 이상일 때 은은하게 표시)
+      if (levels.suction > 1) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(56, 178, 172, 0.35)";
+        ctx.setLineDash([5, 5]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(robot.x, robot.y, getSuctionRadius(), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 로봇청소기
+      ctx.save();
+      ctx.translate(robot.x, robot.y);
+      ctx.rotate(robot.angle);
+
+      ctx.fillStyle = hitCooldown > 0 ? "#f87171" : charging ? "#065f46" : aiMode ? "#312e81" : "#1e293b";
+      ctx.beginPath();
+      ctx.arc(0, 0, robot.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = charging ? "#22c55e" : aiMode ? "#fbbf24" : "#38b2ac";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // 전방 센서/방향 표시
+      ctx.fillStyle = charging ? "#4ade80" : aiMode ? "#fde047" : "#4fd1c5";
+      ctx.beginPath();
+      ctx.arc(robot.r - 6, 0, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    startBtn.addEventListener("click", resetGame);
+    dusts = createDusts();
+    totalDust = dusts.length;
+    robot = { x: 105, y: 360, r: 24, angle: 0 };
+    score = 0;
+    battery = 100;
+    hitCooldown = 0;
+    charging = false;
+    aiMode = false;
+    aiTurnDir = 1;
+    aiReturningToDock = false;
+    running = false;
+    updateHud();
+    loop();
+  </script>
+</body>
+</html>

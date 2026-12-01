@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>미니 지오메트리 대쉬 - 삼단 점프 10 스테이지 (미세 속도 상향)</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #070711;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    color: #fff;
+    font-family: 'Malgun Gothic', sans-serif;
+    user-select: none;
+    padding: 12px;
+  }
+  .top-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+    justify-content: center;
+    align-items: center;
+    max-width: 960px;
+  }
+  .stage-btn {
+    background: #16162b;
+    color: #b8c1ec;
+    border: 1px solid #353563;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .stage-btn:hover {
+    border-color: #4cc9f0;
+    color: #fff;
+  }
+  .stage-btn.active {
+    background: #4cc9f0;
+    color: #070711;
+    font-weight: bold;
+    border-color: #4cc9f0;
+  }
+  .stage-btn.cleared {
+    border-color: #06d6a0;
+    color: #06d6a0;
+  }
+  .stage-btn.active.cleared {
+    background: #06d6a0;
+    color: #070711;
+  }
+  .bgm-btn {
+    background: #24193d;
+    color: #ffd166;
+    border: 1px solid #ffd166;
+    border-radius: 6px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  .bgm-btn.muted {
+    background: #181826;
+    color: #8d99ae;
+    border-color: #4a4e69;
+  }
+  canvas {
+    background: #121638;
+    border: 3px solid #4cc9f0;
+    border-radius: 12px;
+    box-shadow: 0 0 32px rgba(76, 201, 240, 0.35);
+    cursor: pointer;
+    max-width: 100%;
+  }
+  .hud {
+    margin-top: 10px;
+    font-size: 13px;
+    color: #b8c1ec;
+    text-align: center;
+    line-height: 1.55;
+  }
+</style>
+</head>
+<body>
+
+<div class="top-bar" id="stageButtons"></div>
+<canvas id="gameCanvas" width="900" height="520"></canvas>
+<div class="hud">
+  삼단 점프(지상 1단 + 공중 최대 2단): Space / ↑ / W / 마우스 클릭 | 재시작: R | BGM 온/오프: M | 스테이지: 1~9, 0(10단계)
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const stageButtonsEl = document.getElementById('stageButtons');
+
+// 월드 및 큐브 물리 상수
+const GROUND_Y = 415;
+const CEILING_Y = 36;
+const GRAVITY = 1.02;
+const JUMP_VELOCITY = -15.4;
+const AIR_JUMP_VELOCITY = -13.5;
+const PAD_VELOCITY = -21.2;
+const MAX_AIR_JUMPS = 2; // 공중 점프 최대 2회 => 총 삼단 점프
+
+// 10개 스테이지 구성 (속도 미세 상향)
+const STAGES = [
+  { id: 1, name: '1. Stereo Surge', speed: 9.35, length: 7000, bpm: 132, root: 220, bgTop: '#121638', bgBot: '#231942', accent: '#4cc9f0', block: '#3a0ca3', border: '#7209b7' },
+  { id: 2, name: '2. Back On Track', speed: 9.75, length: 7400, bpm: 136, root: 246.94, bgTop: '#161336', bgBot: '#3a0ca3', accent: '#4895ef', block: '#2b2d42', border: '#8d99ae' },
+  { id: 3, name: '3. Polargeist', speed: 10.2, length: 7800, bpm: 140, root: 196.0, bgTop: '#0f2027', bgBot: '#203a43', accent: '#00f5d4', block: '#1b4332', border: '#52b788' },
+  { id: 4, name: '4. Dry Out', speed: 10.6, length: 8100, bpm: 144, root: 220, bgTop: '#2b193d', bgBot: '#431c53', accent: '#f72585', block: '#560bad', border: '#b5179e' },
+  { id: 5, name: '5. Base After Base', speed: 11.05, length: 8500, bpm: 148, root: 261.63, bgTop: '#241023', bgBot: '#590d22', accent: '#ff4d6d', block: '#800f2f', border: '#ff758f' },
+  { id: 6, name: '6. Cant Let Go', speed: 11.45, length: 8800, bpm: 152, root: 293.66, bgTop: '#19192b', bgBot: '#2b2d42', accent: '#ffd166', block: '#3d348b', border: '#7678ed' },
+  { id: 7, name: '7. Jumper Rush', speed: 11.9, length: 9100, bpm: 156, root: 220, bgTop: '#101820', bgBot: '#1f2833', accent: '#66fcf1', block: '#0b0c10', border: '#45a29e' },
+  { id: 8, name: '8. Time Machine', speed: 12.35, length: 9500, bpm: 160, root: 246.94, bgTop: '#1f0812', bgBot: '#4a0e2e', accent: '#ff006e', block: '#3a015c', border: '#ff5400' },
+  { id: 9, name: '9. Cycles Core', speed: 12.8, length: 9900, bpm: 164, root: 277.18, bgTop: '#0d061c', bgBot: '#2a0845', accent: '#c77dff', block: '#10002b', border: '#e0aaef' },
+  { id: 10, name: '10. Electroman X', speed: 13.25, length: 10500, bpm: 170, root: 329.63, bgTop: '#180404', bgBot: '#3d0814', accent: '#ff2a55', block: '#240046', border: '#ffbe0b' }
+];
+
+// Web Audio API BGM & SFX 엔진
+const AudioEngine = {
+  ctx: null,
+  muted: false,
+  timerId: null,
+  step: 0,
+  currentBpm: 132,
+  currentRoot: 220,
+
+  ensureContext() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        this.ctx = new AudioCtx();
+      }
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  },
+
+  setStageMusic(stage) {
+    this.currentBpm = stage.bpm;
+    this.currentRoot = stage.root;
+    this.restartLoop();
+  },
+
+  toggleMute() {
+    this.muted = !this.muted;
+    this.ensureContext();
+    renderStageButtons();
+  },
+
+  restartLoop() {
+    if (this.timerId) {
+      clearInterval(this.timerId);
+      this.timerId = null;
+    }
+    this.step = 0;
+    const stepMs = (60 / this.currentBpm / 2) * 1000;
+    this.timerId = setInterval(() => {
+      if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+      if (gameState !== 'playing') return;
+      this.playStep(this.step++);
+    }, stepMs);
+  },
+
+  playStep(step) {
+    const now = this.ctx.currentTime;
+    const barStep = step % 16;
+
+    if (barStep % 4 === 0) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(145, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.13);
+    }
+
+    if (barStep % 2 === 1) {
+      const bufferSize = Math.floor(this.ctx.sampleRate * 0.03);
+      const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.value = 6500;
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.045, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      noise.start(now);
+    }
+
+    const ratios = [1, 1.189, 1.335, 1.498, 1.782, 1.498, 1.335, 1.189];
+    const ratio = ratios[barStep % ratios.length];
+    const transpose = barStep >= 8 ? 1.122 : 1.0;
+    const freq = this.currentRoot * ratio * transpose;
+
+    const synth = this.ctx.createOscillator();
+    const sGain = this.ctx.createGain();
+    synth.type = 'sawtooth';
+    synth.frequency.setValueAtTime(freq, now);
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1700, now);
+    filter.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+
+    sGain.gain.setValueAtTime(0.065, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+    synth.connect(filter);
+    filter.connect(sGain);
+    sGain.connect(this.ctx.destination);
+    synth.start(now);
+    synth.stop(now + 0.16);
+  },
+
+  playJump(kind = 'normal', airStep = 1) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    if (kind === 'air') {
+      osc.type = 'triangle';
+      const base = airStep === 1 ? 480 : 620;
+      const top = airStep === 1 ? 980 : 1220;
+      osc.frequency.setValueAtTime(base, now);
+      osc.frequency.exponentialRampToValueAtTime(top, now + 0.11);
+      gain.gain.setValueAtTime(0.085, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.13);
+      return;
+    }
+
+    const isPad = kind === 'pad';
+    osc.type = 'square';
+    const startFreq = isPad ? 380 : 280;
+    const endFreq = isPad ? 920 : 620;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, now + (isPad ? 0.18 : 0.11));
+
+    gain.gain.setValueAtTime(0.07, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (isPad ? 0.19 : 0.12));
+
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + (isPad ? 0.2 : 0.13));
+  },
+
+  playCrash() {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.28);
+
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.31);
+  },
+
+  playClear() {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, idx) => {
+      const start = this.ctx.currentTime + idx * 0.07;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.11, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.23);
+    });
+  }
+};
+
+let currentStageIdx = 0;
+let clearedStages = new Set();
+let jumpHeld = false;
+let airJumpQueued = false;
+let gameState = 'playing'; // 'playing' | 'dead' | 'stage_clear' | 'all_clear'
+let cameraX = 0;
+let shakeTime = 0;
+let shakeIntensity = 0;
+let particles = [];
+let trail = [];
+let rings = [];
+let obstacles = [];
+
+const player = {
+  screenX: 175,
+  x: 175,
+  y: GROUND_Y - 36,
+  size: 36,
+  vy: 0,
+  grounded: true,
+  airJumpsLeft: MAX_AIR_JUMPS,
+  angle: 0
+};
+
+function renderStageButtons() {
+  stageButtonsEl.innerHTML = '';
+  STAGES.forEach((st, idx) => {
+    const btn = document.createElement('button');
+    btn.className = 'stage-btn';
+    if (idx === currentStageIdx) btn.classList.add('active');
+    if (clearedStages.has(st.id)) btn.classList.add('cleared');
+    btn.textContent = st.name;
+    btn.onclick = () => {
+      AudioEngine.ensureContext();
+      loadStage(idx);
+    };
+    stageButtonsEl.appendChild(btn);
+  });
+
+  const bgmBtn = document.createElement('button');
+  bgmBtn.className = 'bgm-btn' + (AudioEngine.muted ? ' muted' : '');
+  bgmBtn.textContent = AudioEngine.muted ? '♪ BGM OFF (M)' : '♪ BGM ON (M)';
+  bgmBtn.onclick = () => AudioEngine.toggleMute();
+  stageButtonsEl.appendChild(bgmBtn);
+}
+
+function buildStageObstacles(stageIdx) {
+  const obs = [];
+  const addSpike = (x, baseY = GROUND_Y, w = 32, h = 36) => {
+    obs.push({ type: 'spike', x, y: baseY, w, h });
+  };
+  const addBlock = (x, topY, w = 56, h = 44) => {
+    obs.push({ type: 'block', x, y: topY, w, h });
+  };
+  const addPad = (x, baseY = GROUND_Y) => {
+    obs.push({ type: 'pad', x, y: baseY, w: 34, h: 10 });
+  };
+
+  const s = stageIdx + 1;
+  const stageLen = STAGES[stageIdx].length;
+  let x = 780;
+  let patternIdx = 0;
+
+  while (x < stageLen - 520) {
+    const mode = (patternIdx + s) % 5;
+
+    if (mode === 0) {
+      const count = s >= 7 ? 3 : (s >= 3 ? 2 : 1);
+      for (let i = 0; i < count; i++) {
+        addSpike(x + i * 32);
+      }
+      x += Math.max(265, 355 - s * 7);
+    } else if (mode === 1) {
+      const h1 = 44;
+      const h2 = 88;
+      addBlock(x, GROUND_Y - h1, 56, h1);
+      if (s >= 2) addBlock(x + 56, GROUND_Y - h1, 56, h1);
+      if (s >= 4) addSpike(x + 68, GROUND_Y - h1, 28, 30);
+
+      addBlock(x + 200, GROUND_Y - h2, 60, h2);
+      if (s >= 5) addSpike(x + 215, GROUND_Y - h2, 28, 30);
+      x += Math.max(335, 445 - s * 8);
+    } else if (mode === 2) {
+      addPad(x);
+      addBlock(x + 245, GROUND_Y - 155, 165, 28);
+      if (s >= 3) addSpike(x + 300, GROUND_Y - 155, 28, 30);
+      addBlock(x + 480, GROUND_Y - 110, 115, 28);
+      x += Math.max(585, 735 - s * 10);
+    } else if (mode === 3) {
+      const jumps = s >= 6 ? 4 : 3;
+      const gap = Math.max(265, 350 - s * 9);
+      for (let i = 0; i < jumps; i++) {
+        addSpike(x + i * gap);
+      }
+      x += jumps * gap + 135;
+    } else {
+      addBlock(x, GROUND_Y - 52, 72, 52);
+      addSpike(x + 160);
+      if (s >= 6) addSpike(x + 192);
+      x += Math.max(320, 405 - s * 8);
+    }
+
+    patternIdx++;
+  }
+
+  return obs;
+}
+
+function addShake(duration = 12, intensity = 7) {
+  shakeTime = Math.max(shakeTime, duration);
+  shakeIntensity = Math.max(shakeIntensity, intensity);
+}
+
+function spawnParticles(x, y, color, count = 22) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 2.5 + Math.random() * 7.5;
+    particles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 2.5,
+      size: 4 + Math.random() * 5,
+      alpha: 1,
+      color
+    });
+  }
+}
+
+function spawnAirJumpRing(x, y, color) {
+  rings.push({
+    x,
+    y,
+    radius: 6,
+    maxRadius: 32,
+    alpha: 0.9,
+    color
+  });
+}
+
+function resetCurrentStage() {
+  cameraX = 0;
+  shakeTime = 0;
+  shakeIntensity = 0;
+  airJumpQueued = false;
+  player.x = player.screenX;
+  player.y = GROUND_Y - player.size;
+  player.vy = 0;
+  player.grounded = true;
+  player.airJumpsLeft = MAX_AIR_JUMPS;
+  player.angle = 0;
+  particles = [];
+  trail = [];
+  rings = [];
+  obstacles = buildStageObstacles(currentStageIdx);
+  gameState = 'playing';
+  AudioEngine.setStageMusic(STAGES[currentStageIdx]);
+  renderStageButtons();
+}
+
+function loadStage(idx) {
+  currentStageIdx = Math.max(0, Math.min(STAGES.length - 1, idx));
+  resetCurrentStage();
+}
+
+function triggerDeath() {
+  if (gameState !== 'playing') return;
+  gameState = 'dead';
+  AudioEngine.playCrash();
+  addShake(16, 10);
+  spawnParticles(player.x + player.size / 2, player.y + player.size / 2, '#ff4d6d', 32);
+}
+
+function handleActionPress() {
+  AudioEngine.ensureContext();
+
+  if (gameState === 'dead') {
+    jumpHeld = true;
+    resetCurrentStage();
+    return;
+  } else if (gameState === 'stage_clear') {
+    jumpHeld = true;
+    if (currentStageIdx < STAGES.length - 1) {
+      loadStage(currentStageIdx + 1);
+    } else {
+      loadStage(0);
+    }
+    return;
+  } else if (gameState === 'all_clear') {
+    jumpHeld = true;
+    loadStage(0);
+    return;
+  }
+
+  if (!player.grounded && player.airJumpsLeft > 0) {
+    airJumpQueued = true;
+  }
+  jumpHeld = true;
+}
+
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+    e.preventDefault();
+    handleActionPress();
+  } else if (e.code === 'KeyR') {
+    AudioEngine.ensureContext();
+    resetCurrentStage();
+  } else if (e.code === 'KeyM') {
+    AudioEngine.toggleMute();
+  } else if (e.key >= '1' && e.key <= '9') {
+    AudioEngine.ensureContext();
+    loadStage(Number(e.key) - 1);
+  } else if (e.key === '0') {
+    AudioEngine.ensureContext();
+    loadStage(9);
+  }
+});
+
+window.addEventListener('keyup', e => {
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+    jumpHeld = false;
+  }
+});
+
+canvas.addEventListener('mousedown', () => handleActionPress());
+window.addEventListener('mouseup', () => { jumpHeld = false; });
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  handleActionPress();
+}, { passive: false });
+
+window.addEventListener('touchend', () => { jumpHeld = false; });
+
+function update() {
+  if (shakeTime > 0) shakeTime--;
+
+  particles.forEach(p => {
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.42;
+    p.alpha -= 0.028;
+  });
+  particles = particles.filter(p => p.alpha > 0);
+
+  rings.forEach(r => {
+    r.radius += 2.6;
+    r.alpha -= 0.065;
+  });
+  rings = rings.filter(r => r.alpha > 0);
+
+  trail.forEach(t => {
+    t.alpha -= 0.06;
+  });
+  trail = trail.filter(t => t.alpha > 0);
+
+  if (gameState !== 'playing') {
+    airJumpQueued = false;
+    return;
+  }
+
+  const stage = STAGES[currentStageIdx];
+  cameraX += stage.speed;
+  player.x = cameraX + player.screenX;
+
+  if (jumpHeld && player.grounded) {
+    player.vy = JUMP_VELOCITY;
+    player.grounded = false;
+    player.airJumpsLeft = MAX_AIR_JUMPS;
+    airJumpQueued = false;
+    AudioEngine.playJump('normal');
+  } else if (airJumpQueued && !player.grounded && player.airJumpsLeft > 0) {
+    const airStep = MAX_AIR_JUMPS - player.airJumpsLeft + 1;
+    player.vy = AIR_JUMP_VELOCITY;
+    player.airJumpsLeft--;
+    airJumpQueued = false;
+    player.angle += Math.PI * 0.5;
+    const ringColor = airStep === 1 ? '#ffd166' : '#ff70a6';
+    AudioEngine.playJump('air', airStep);
+    spawnAirJumpRing(player.x + player.size / 2, player.y + player.size, ringColor);
+    spawnParticles(player.x + player.size / 2, player.y + player.size, ringColor, 9);
+  }
+  airJumpQueued = false;
+
+  const prevBottom = player.y + player.size;
+  player.vy += GRAVITY;
+  player.y += player.vy;
+  player.grounded = false;
+
+  if (player.y < CEILING_Y) {
+    player.y = CEILING_Y;
+    if (player.vy < 0) player.vy = 0;
+  }
+
+  if (player.y + player.size >= GROUND_Y) {
+    player.y = GROUND_Y - player.size;
+    player.vy = 0;
+    player.grounded = true;
+    player.airJumpsLeft = MAX_AIR_JUMPS;
+    player.angle = Math.round(player.angle / (Math.PI / 2)) * (Math.PI / 2);
+  } else {
+    player.angle += 0.21;
+  }
+
+  const px = player.x;
+  const py = player.y;
+  const ps = player.size;
+
+  for (const obs of obstacles) {
+    if (obs.type === 'block') {
+      const overlapsX = px + ps > obs.x + 2 && px < obs.x + obs.w - 2;
+      const overlapsY = py + ps > obs.y && py < obs.y + obs.h;
+
+      if (overlapsX && overlapsY) {
+        const landedOnTop = prevBottom <= obs.y + 20 && player.vy >= 0;
+        if (landedOnTop) {
+          player.y = obs.y - ps;
+          player.vy = 0;
+          player.grounded = true;
+          player.airJumpsLeft = MAX_AIR_JUMPS;
+          player.angle = Math.round(player.angle / (Math.PI / 2)) * (Math.PI / 2);
+        } else {
+          triggerDeath();
+          break;
+        }
+      }
+    } else if (obs.type === 'spike') {
+      const tipX = obs.x + obs.w / 2;
+      const tipY = obs.y - obs.h + 8;
+      const leftX = obs.x + 6;
+      const rightX = obs.x + obs.w - 6;
+      const baseY = obs.y;
+
+      if (px + ps > leftX && px < rightX && py + ps > tipY && py < baseY) {
+        const checkX = Math.max(leftX, Math.min(px + ps / 2, rightX));
+        const ratio = checkX < tipX
+          ? (checkX - leftX) / (tipX - leftX)
+          : (rightX - checkX) / (rightX - tipX);
+        const spikeTopAtX = baseY - ratio * (baseY - tipY);
+
+        if (py + ps > spikeTopAtX + 2) {
+          triggerDeath();
+          break;
+        }
+      }
+    } else if (obs.type === 'pad') {
+      const padTop = obs.y - obs.h;
+      if (px + ps > obs.x && px < obs.x + obs.w && py + ps >= padTop && py < obs.y) {
+        player.y = padTop - ps;
+        player.vy = PAD_VELOCITY;
+        player.grounded = false;
+        player.airJumpsLeft = MAX_AIR_JUMPS;
+        AudioEngine.playJump('pad');
+        spawnParticles(obs.x + obs.w / 2, padTop, '#ffd166', 12);
+      }
+    }
+  }
+
+  let trailColor = stage.accent;
+  if (!player.grounded) {
+    trailColor = player.airJumpsLeft === 2 ? '#ffd166' : (player.airJumpsLeft === 1 ? '#ff70a6' : '#8d99ae');
+  }
+
+  trail.push({
+    x: px + ps / 2,
+    y: py + ps / 2,
+    size: ps,
+    angle: player.angle,
+    alpha: 0.42,
+    color: trailColor
+  });
+
+  if (gameState === 'playing' && player.x >= stage.length) {
+    clearedStages.add(stage.id);
+    AudioEngine.playClear();
+    renderStageButtons();
+    spawnParticles(player.x + ps / 2, player.y + ps / 2, '#06d6a0', 40);
+    if (currentStageIdx === STAGES.length - 1) {
+      gameState = 'all_clear';
+    } else {
+      gameState = 'stage_clear';
+    }
+  }
+}
+
+function drawBackground(stage) {
+  const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  grad.addColorStop(0, stage.bgTop);
+  grad.addColorStop(0.78, stage.bgBot);
+  grad.addColorStop(0.78, '#141428');
+  grad.addColorStop(1, '#090914');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+  ctx.lineWidth = 1;
+  const gridSize = 50;
+  const offsetX = -((cameraX * 0.65) % gridSize);
+
+  for (let x = offsetX; x < canvas.width; x += gridSize) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, GROUND_Y);
+    ctx.stroke();
+  }
+  for (let y = 0; y < GROUND_Y; y += gridSize) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(canvas.width, y);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 6]);
+  ctx.beginPath();
+  ctx.moveTo(0, CEILING_Y);
+  ctx.lineTo(canvas.width, CEILING_Y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = stage.accent;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, GROUND_Y);
+  ctx.lineTo(canvas.width, GROUND_Y);
+  ctx.stroke();
+}
+
+function drawPlayer(stage) {
+  for (const t of trail) {
+    const sx = t.x - cameraX;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, t.alpha * 0.5);
+    ctx.translate(sx, t.y);
+    ctx.rotate(t.angle);
+    ctx.fillStyle = t.color;
+    ctx.fillRect(-t.size / 2, -t.size / 2, t.size, t.size);
+    ctx.restore();
+  }
+
+  if (gameState === 'dead') return;
+
+  const cx = player.screenX + player.size / 2;
+  const cy = player.y + player.size / 2;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(player.angle);
+  ctx.shadowBlur = 14;
+  ctx.shadowColor = stage.accent;
+
+  ctx.fillStyle = stage.accent;
+  ctx.fillRect(-player.size / 2, -player.size / 2, player.size, player.size);
+
+  ctx.strokeStyle = player.airJumpsLeft > 0 ? '#ffffff' : '#ff70a6';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(-player.size / 2, -player.size / 2, player.size, player.size);
+
+  ctx.fillStyle = '#090914';
+  ctx.fillRect(-8, -8, 6, 6);
+  ctx.fillRect(3, -8, 6, 6);
+  ctx.fillRect(-7, 4, 15, 4);
+
+  ctx.restore();
+}
+
+function draw() {
+  const stage = STAGES[currentStageIdx];
+
+  ctx.save();
+  if (shakeTime > 0) {
+    const dx = (Math.random() - 0.5) * shakeIntensity * 2;
+    const dy = (Math.random() - 0.5) * shakeIntensity * 2;
+    ctx.translate(dx, dy);
+  }
+
+  drawBackground(stage);
+
+  const progress = Math.max(0, Math.min(1, player.x / stage.length));
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText(`${stage.name} | SPD ${stage.speed.toFixed(2)} | AIR ${player.airJumpsLeft}/${MAX_AIR_JUMPS}`, 22, 25);
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.fillRect(318, 15, 367, 11);
+  ctx.fillStyle = stage.accent;
+  ctx.fillRect(318, 15, 367 * progress, 11);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#fff';
+  ctx.fillText(`${Math.floor(progress * 100)}%`, 878, 25);
+  ctx.textAlign = 'left';
+
+  const goalScreenX = stage.length - cameraX;
+  if (goalScreenX > -60 && goalScreenX < canvas.width + 60) {
+    ctx.fillStyle = 'rgba(6, 214, 160, 0.25)';
+    ctx.fillRect(goalScreenX, 60, 24, GROUND_Y - 60);
+    ctx.strokeStyle = '#06d6a0';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(goalScreenX, 60, 24, GROUND_Y - 60);
+  }
+
+  for (const obs of obstacles) {
+    const sx = obs.x - cameraX;
+    if (sx + obs.w < -70 || sx > canvas.width + 70) continue;
+
+    if (obs.type === 'block') {
+      ctx.fillStyle = stage.block;
+      ctx.fillRect(sx, obs.y, obs.w, obs.h);
+      ctx.strokeStyle = stage.border;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(sx, obs.y, obs.w, obs.h);
+    } else if (obs.type === 'spike') {
+      ctx.beginPath();
+      ctx.moveTo(sx, obs.y);
+      ctx.lineTo(sx + obs.w / 2, obs.y - obs.h);
+      ctx.lineTo(sx + obs.w, obs.y);
+      ctx.closePath();
+      ctx.fillStyle = '#ff4d6d';
+      ctx.fill();
+      ctx.strokeStyle = '#ffd6e0';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else if (obs.type === 'pad') {
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(sx, obs.y - obs.h, obs.w, obs.h);
+    }
+  }
+
+  for (const r of rings) {
+    const sx = r.x - cameraX;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, r.alpha);
+    ctx.strokeStyle = r.color;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(sx, r.y, r.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawPlayer(stage);
+
+  for (const p of particles) {
+    const sx = p.x - cameraX;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, p.alpha);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(sx, p.y, p.size, p.size);
+    ctx.restore();
+  }
+
+  if (gameState !== 'playing') {
+    ctx.fillStyle = 'rgba(8, 8, 18, 0.72)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.textAlign = 'center';
+    if (gameState === 'dead') {
+      ctx.font = 'bold 38px sans-serif';
+      ctx.fillStyle = '#ff4d6d';
+      ctx.fillText('CRASHED!', canvas.width / 2, canvas.height / 2 - 14);
+      ctx.font = '18px sans-serif';
+      ctx.fillStyle = '#edf2f4';
+      ctx.fillText('Space / 클릭 / R 키를 눌러 즉시 재도전', canvas.width / 2, canvas.height / 2 + 26);
+    } else if (gameState === 'stage_clear') {
+      ctx.font = 'bold 36px sans-serif';
+      ctx.fillStyle = '#06d6a0';
+      ctx.fillText(`${stage.name} CLEAR!`, canvas.width / 2, canvas.height / 2 - 14);
+      ctx.font = '18px sans-serif';
+      ctx.fillStyle = '#edf2f4';
+      ctx.fillText('Space / 클릭을 눌러 다음 스테이지로 이동', canvas.width / 2, canvas.height / 2 + 26);
+    } else if (gameState === 'all_clear') {
+      ctx.font = 'bold 40px sans-serif';
+      ctx.fillStyle = '#ffd166';
+      ctx.fillText('ALL 10 STAGES CLEARED!', canvas.width / 2, canvas.height / 2 - 14);
+      ctx.font = '18px sans-serif';
+      ctx.fillStyle = '#edf2f4';
+      ctx.fillText('Space / 클릭을 눌러 1스테이지부터 다시 시작', canvas.width / 2, canvas.height / 2 + 26);
+    }
+    ctx.textAlign = 'left';
+  }
+
+  ctx.restore();
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loadStage(0);
+loop();
+</script>
+</body>
+</html>

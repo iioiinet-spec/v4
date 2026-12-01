@@ -1,0 +1,363 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Rubik's Cube</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#10131c;color:white;
+ font-family:Arial,sans-serif;text-align:center;
+}
+header{padding:18px}
+h1{font-size:25px}
+#timer{font-size:28px;font-weight:bold}
+#game{height:55vh;min-height:350px;touch-action:none}
+.controls{
+ display:flex;flex-wrap:wrap;justify-content:center;
+ gap:8px;padding:10px;max-width:650px;margin:auto
+}
+button{
+ padding:12px 17px;border:1px solid #43516a;
+ border-radius:9px;background:#252e40;
+ color:white;font-weight:bold;cursor:pointer
+}
+button:hover{background:#405a83}
+#status{color:#9eacc4;padding:10px}
+</style>
+</head>
+<body>
+
+<header>
+<h1>RUBIK'S CUBE 3D</h1>
+<div id="timer">00:00.00</div>
+<p>이동 횟수: <span id="count">0</span></p>
+</header>
+
+<div id="game"></div>
+
+<div class="controls">
+<button onclick="move('U')">U</button>
+<button onclick="move('U\\'')">U'</button>
+<button onclick="move('D')">D</button>
+<button onclick="move('D\\'')">D'</button>
+<button onclick="move('R')">R</button>
+<button onclick="move('R\\'')">R'</button>
+<button onclick="move('L')">L</button>
+<button onclick="move('L\\'')">L'</button>
+<button onclick="move('F')">F</button>
+<button onclick="move('F\\'')">F'</button>
+<button onclick="move('B')">B</button>
+<button onclick="move('B\\'')">B'</button>
+</div>
+
+<div class="controls">
+<button onclick="scramble()">🎲 큐브 섞기</button>
+<button onclick="undo()">↶ 되돌리기</button>
+<button onclick="reset()">초기화</button>
+</div>
+<div id="status">준비 완료</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const container=document.getElementById('game');
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x10131c);
+
+const camera=new THREE.PerspectiveCamera(
+45,container.clientWidth/container.clientHeight,.1,100
+);
+camera.position.set(5,5,7);
+camera.lookAt(0,0,0);
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(container.clientWidth,container.clientHeight);
+container.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0xffffff,1.5));
+const light=new THREE.DirectionalLight(0xffffff,2);
+light.position.set(5,8,6);
+scene.add(light);
+
+const root=new THREE.Group();
+scene.add(root);
+
+const COLORS={
+ R:0xd71920,L:0xff8500,
+ U:0xffffff,D:0xffd500,
+ F:0x00a651,B:0x1769d2
+};
+
+const AXIS={
+ R:{axis:'x',layer:1,dir:-1},
+ L:{axis:'x',layer:-1,dir:1},
+ U:{axis:'y',layer:1,dir:-1},
+ D:{axis:'y',layer:-1,dir:1},
+ F:{axis:'z',layer:1,dir:-1},
+ B:{axis:'z',layer:-1,dir:1}
+};
+
+let pieces=[];
+let history=[];
+let moves=0;
+let busy=false;
+let queue=[];
+let timerStart=null;
+let timerElapsed=0;
+let timerStarted=false;
+
+function material(color){
+ return new THREE.MeshStandardMaterial({
+  color,roughness:.35
+ });
+}
+
+function createCube(){
+ while(root.children.length){
+  root.remove(root.children[0]);
+ }
+ pieces=[];
+
+ for(let x=-1;x<=1;x++)
+ for(let y=-1;y<=1;y++)
+ for(let z=-1;z<=1;z++){
+  const colors=[
+   x===1?COLORS.R:0x171717,
+   x===-1?COLORS.L:0x171717,
+   y===1?COLORS.U:0x171717,
+   y===-1?COLORS.D:0x171717,
+   z===1?COLORS.F:0x171717,
+   z===-1?COLORS.B:0x171717
+  ];
+
+  const mesh=new THREE.Mesh(
+   new THREE.BoxGeometry(.96,.96,.96),
+   colors.map(material)
+  );
+
+  mesh.position.set(x,y,z);
+  root.add(mesh);
+  pieces.push(mesh);
+ }
+}
+
+function move(notation,record=true){
+ if(busy){
+  if(record)queue.push(notation);
+  return;
+ }
+
+ const face=notation[0];
+ const info=AXIS[face];
+ if(!info)return;
+
+ if(record){
+  history.push(notation);
+ }
+
+ if(!timerStarted){
+  timerStarted=true;
+  timerStart=performance.now();
+ }
+
+ const angle=info.dir*
+  (notation.includes("'")?-1:1)*Math.PI/2;
+
+ turn(info.axis,info.layer,angle);
+}
+
+function turn(axis,layer,angle){
+ busy=true;
+ const group=new THREE.Group();
+ root.add(group);
+
+ const selected=pieces.filter(p=>
+  Math.round(p.position[axis])===layer
+ );
+
+ selected.forEach(p=>group.attach(p));
+
+ const start=performance.now();
+ const duration=230;
+
+ function animate(now){
+  const t=Math.min((now-start)/duration,1);
+  const smooth=t*t*(3-2*t);
+  group.rotation[axis]=angle*smooth;
+
+  if(t<1){
+   requestAnimationFrame(animate);
+   return;
+  }
+
+  group.updateMatrixWorld(true);
+
+  selected.forEach(p=>{
+   root.attach(p);
+
+   p.position.set(
+    Math.round(p.position.x),
+    Math.round(p.position.y),
+    Math.round(p.position.z)
+   );
+
+   const e=new THREE.Euler().setFromQuaternion(p.quaternion);
+   p.rotation.set(
+    Math.round(e.x/(Math.PI/2))*Math.PI/2,
+    Math.round(e.y/(Math.PI/2))*Math.PI/2,
+    Math.round(e.z/(Math.PI/2))*Math.PI/2
+   );
+  });
+
+  root.remove(group);
+  busy=false;
+  moves++;
+  document.getElementById('count').textContent=moves;
+
+  if(queue.length){
+   const next=queue.shift();
+   setTimeout(()=>move(next,false),20);
+  }else{
+   document.getElementById('status').textContent='회전 완료';
+  }
+ }
+
+ requestAnimationFrame(animate);
+}
+
+// 셔플: 25개의 실제 면 회전을 실행
+function scramble(){
+ if(busy||queue.length)return;
+
+ history=[];
+ moves=0;
+ timerStarted=false;
+ timerElapsed=0;
+
+ document.getElementById('count').textContent=0;
+ document.getElementById('status').textContent='큐브 섞는 중...';
+
+ const faces=['R','L','U','D','F','B'];
+ const sequence=[];
+ let previous='';
+
+ for(let i=0;i<25;i++){
+  let face;
+  do{
+   face=faces[Math.floor(Math.random()*6)];
+  }while(face===previous);
+
+  previous=face;
+  sequence.push(face+(Math.random()<.5?"'":''));
+ }
+
+ queue=sequence;
+ processQueue();
+}
+
+function processQueue(){
+ if(busy)return;
+
+ if(queue.length===0){
+  document.getElementById('status').textContent='셔플 완료!';
+  timerStarted=true;
+  timerStart=performance.now();
+  return;
+ }
+
+ const next=queue.shift();
+ history.push(next);
+ move(next,false);
+ setTimeout(processQueue,260);
+}
+
+function undo(){
+ if(busy||queue.length||!history.length)return;
+
+ const last=history.pop();
+ move(last.endsWith("'")?last[0]:last[0]+"'",false);
+}
+
+function reset(){
+ if(busy)return;
+
+ queue=[];
+ history=[];
+ moves=0;
+ timerStarted=false;
+ timerElapsed=0;
+
+ document.getElementById('count').textContent=0;
+ document.getElementById('status').textContent='초기화 완료';
+
+ createCube();
+}
+
+function updateTimer(){
+ requestAnimationFrame(updateTimer);
+
+ if(timerStarted&&timerStart!==null){
+  const t=performance.now()-timerStart;
+  const sec=t/1000;
+  const min=Math.floor(sec/60);
+  document.getElementById('timer').textContent=
+   String(min).padStart(2,'0')+':'+
+   String(Math.floor(sec%60)).padStart(2,'0')+'.'+
+   String(Math.floor((sec%1)*100)).padStart(2,'0');
+ }
+}
+
+// 마우스 시점 회전
+let dragging=false,lastX=0,lastY=0;
+
+renderer.domElement.addEventListener('pointerdown',e=>{
+ dragging=true;
+ lastX=e.clientX;
+ lastY=e.clientY;
+ renderer.domElement.setPointerCapture(e.pointerId);
+});
+
+renderer.domElement.addEventListener('pointerup',()=>{
+ dragging=false;
+});
+
+renderer.domElement.addEventListener('pointermove',e=>{
+ if(!dragging)return;
+ root.rotation.y+=(e.clientX-lastX)*.008;
+ root.rotation.x+=(e.clientY-lastY)*.008;
+ lastX=e.clientX;
+ lastY=e.clientY;
+});
+
+// 키보드 조작
+window.addEventListener('keydown',e=>{
+ if(e.repeat)return;
+ const key=e.key.toUpperCase();
+ if(AXIS[key]){
+  move(key+(e.shiftKey?"'":''));
+ }
+});
+
+function resize(){
+ const w=container.clientWidth;
+ const h=container.clientHeight;
+ camera.aspect=w/h;
+ camera.updateProjectionMatrix();
+ renderer.setSize(w,h);
+}
+window.addEventListener('resize',resize);
+
+function render(){
+ requestAnimationFrame(render);
+ renderer.render(scene,camera);
+}
+
+createCube();
+render();
+updateTimer();
+</script>
+</body>
+</html>
