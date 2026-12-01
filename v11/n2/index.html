@@ -1,0 +1,360 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>동전 던지기 게임</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;padding:18px;
+ background:linear-gradient(135deg,#111827,#334155);
+ color:white;font-family:Arial,sans-serif;text-align:center;
+}
+.container{
+ max-width:700px;margin:auto;padding:22px;
+ background:#1e293b;border-radius:22px;
+ box-shadow:0 10px 35px #0008;
+}
+h1{color:#facc15}
+h3{margin-top:25px}
+.balance{color:#4ade80;font-size:30px;font-weight:bold}
+.panel{
+ background:#0f172a;padding:15px;
+ border-radius:15px;margin:15px 0;
+}
+button,input{
+ border:0;border-radius:10px;
+ padding:12px;margin:4px;font-size:15px;
+}
+button{background:#475569;color:white;cursor:pointer}
+button.active{background:#eab308;color:#111;font-weight:bold}
+button:disabled{opacity:.5;cursor:not-allowed}
+.main{
+ background:#eab308;color:#111;
+ font-size:20px;font-weight:bold;
+ width:90%;padding:17px;
+}
+#coinArea,#customArea{
+ display:flex;flex-wrap:wrap;
+ justify-content:center;gap:8px;margin:20px 0;
+}
+.coin{
+ width:65px;height:65px;border-radius:50%;
+ background:linear-gradient(135deg,#fde68a,#d97706);
+ color:#713f12;border:4px solid #fef3c7;
+ display:flex;align-items:center;
+ justify-content:center;font-size:25px;
+ animation:flip .65s ease;
+}
+@keyframes flip{
+ from{transform:rotateY(0) scale(.4)}
+ to{transform:rotateY(720deg) scale(1)}
+}
+.customChoice{min-width:85px}
+#result,#trashResult{
+ font-size:18px;line-height:1.8;
+ white-space:pre-line;margin:15px 0;
+}
+.small{font-size:13px;color:#cbd5e1}
+.trashButton{
+ font-size:75px;padding:20px 45px;
+ background:#475569;border-radius:20px;
+}
+.trashButton:active{transform:scale(.95)}
+.reward{
+ display:flex;justify-content:space-between;
+ padding:9px 15px;border-bottom:1px solid #334155;
+}
+input{width:150px;text-align:center}
+hr{border:1px solid #475569;margin:25px 0}
+#cooldownText{color:#facc15;font-size:14px}
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>🪙 동전 던지기</h1>
+
+<div class="panel">
+ 보유 코인
+ <div class="balance" id="balance">10,000</div>
+</div>
+
+<h3>1. 던질 동전 개수</h3>
+<div id="countButtons">
+ <button class="active" data-n="1">1개</button>
+ <button data-n="5">5개</button>
+ <button data-n="10">10개</button>
+ <button data-n="50">50개</button>
+ <button data-n="100">100개</button>
+</div>
+
+<h3>2. 선택 방식</h3>
+<div id="modeButtons">
+ <button class="active" data-mode="random">🎲 랜덤</button>
+ <button data-mode="picture">🖼️ 그림만</button>
+ <button data-mode="number">🔢 숫자만</button>
+ <button data-mode="custom">✏️ 직접 선택</button>
+</div>
+
+<div id="customArea"></div>
+
+<h3>3. 동전 1개당 베팅</h3>
+<input type="number" id="bet" value="100" min="1" step="1">
+<p class="small">던지는 동전 개수만큼 베팅 금액이 증가합니다.</p>
+
+<h3>4. 동전 던지기</h3>
+<button class="main" id="flipButton" onclick="flipCoins()">
+ 🪙 동전 던지기
+</button>
+
+<div id="coinArea"></div>
+<div id="result">동전을 던질 준비가 완료되었습니다!</div>
+
+<div class="panel">
+ 총 베팅: <b id="totalBet">0</b><br><br>
+ 마지막 획득: <b id="lastWin">0</b><br><br>
+ 정답 개수: <b id="correct">0</b>개
+</div>
+
+<hr>
+
+<h1>🗑️ 쓰레기통</h1>
+<p>쓰레기통을 뒤져서 돈을 찾아보자!</p>
+
+<button class="trashButton" id="trashButton" onclick="searchTrash()">
+ 🗑️
+</button>
+
+<div id="trashResult">쓰레기통을 눌러보세요!</div>
+<div id="cooldownText">언제든지 도전 가능!</div>
+
+<div class="panel">
+ <h3>🎁 쓰레기통 보상 확률</h3>
+ <div class="reward"><span>0원</span><b>70%</b></div>
+ <div class="reward"><span>100원</span><b>20%</b></div>
+ <div class="reward"><span>500원</span><b>9%</b></div>
+ <div class="reward"><span>1000원</span><b>1%</b></div>
+</div>
+
+<button onclick="resetGame()">🔄 게임 초기화</button>
+
+</div>
+
+<script>
+let balance=10000;
+let count=1;
+let mode="random";
+let custom=[];
+let busy=false;
+let trashCooldown=false;
+
+const $=id=>document.getElementById(id);
+
+function update(){
+ $("balance").textContent=balance.toLocaleString()+" 코인";
+}
+
+function updateButtons(){
+ $("countButtons").querySelectorAll("button").forEach(btn=>{
+  btn.onclick=()=>{
+   if(busy)return;
+   count=Number(btn.dataset.n);
+
+   $("countButtons").querySelectorAll("button")
+    .forEach(b=>b.classList.toggle("active",b===btn));
+
+   makeCustom();
+  };
+ });
+
+ $("modeButtons").querySelectorAll("button").forEach(btn=>{
+  btn.onclick=()=>{
+   if(busy)return;
+   mode=btn.dataset.mode;
+
+   $("modeButtons").querySelectorAll("button")
+    .forEach(b=>b.classList.toggle("active",b===btn));
+
+   makeCustom();
+  };
+ });
+}
+
+function makeCustom(){
+ $("customArea").innerHTML="";
+ custom=Array(count).fill("그림");
+
+ if(mode!=="custom")return;
+
+ for(let i=0;i<count;i++){
+  let btn=document.createElement("button");
+  btn.className="customChoice";
+  btn.textContent=(i+1)+"번 🖼️ 그림";
+
+  btn.onclick=()=>{
+   if(busy)return;
+
+   custom[i]=custom[i]==="그림"?"숫자":"그림";
+
+   btn.textContent=(i+1)+"번 "+
+    (custom[i]==="그림"?"🖼️ 그림":"🔢 숫자");
+
+   btn.classList.toggle("active",custom[i]==="숫자");
+  };
+
+  $("customArea").appendChild(btn);
+ }
+}
+
+function flipCoins(){
+ if(busy)return;
+
+ let bet=Number($("bet").value);
+
+ if(!Number.isSafeInteger(bet)||bet<1){
+  alert("베팅 금액은 1 이상의 정수로 입력하세요!");
+  return;
+ }
+
+ let total=bet*count;
+
+ if(!Number.isSafeInteger(total)||total>balance){
+  alert("코인이 부족합니다!");
+  return;
+ }
+
+ busy=true;
+ $("flipButton").disabled=true;
+ $("trashButton").disabled=true;
+
+ balance-=total;
+ update();
+
+ $("totalBet").textContent=total.toLocaleString();
+ $("lastWin").textContent="0";
+ $("correct").textContent="0";
+ $("coinArea").innerHTML="";
+ $("result").textContent="🪙 동전을 던지는 중...";
+
+ let results=[];
+ let correct=0;
+
+ for(let i=0;i<count;i++){
+  let answer=Math.random()<0.5?"그림":"숫자";
+  let choice;
+
+  if(mode==="random"){
+   choice=Math.random()<0.5?"그림":"숫자";
+  }else if(mode==="picture"){
+   choice="그림";
+  }else if(mode==="number"){
+   choice="숫자";
+  }else{
+   choice=custom[i];
+  }
+
+  let win=answer===choice;
+  if(win)correct++;
+
+  results.push({answer,choice,win});
+ }
+
+ setTimeout(()=>{
+  results.forEach((r,i)=>{
+   let coin=document.createElement("div");
+   coin.className="coin";
+   coin.textContent=r.answer==="그림"?"🖼️":"🔢";
+   coin.title=(i+1)+"번 결과: "+r.answer;
+   $("coinArea").appendChild(coin);
+  });
+
+  let winnings=correct*bet*2;
+  balance+=winnings;
+  update();
+
+  $("lastWin").textContent=winnings.toLocaleString();
+  $("correct").textContent=correct;
+
+  let wrong=count-correct;
+  let net=winnings-total;
+
+  $("result").textContent=
+   "🎉 던지기 완료!\n"+
+   "전체 동전: "+count+"개\n"+
+   "정답: "+correct+"개\n"+
+   "오답: "+wrong+"개\n"+
+   "획득 배당: "+winnings.toLocaleString()+" 코인\n"+
+   "이번 판 손익: "+(net>=0?"+":"")+
+   net.toLocaleString()+" 코인";
+
+  busy=false;
+  $("flipButton").disabled=false;
+  $("trashButton").disabled=trashCooldown;
+ },700);
+}
+
+// 쓰레기통 기능
+function searchTrash(){
+ if(busy||trashCooldown)return;
+
+ trashCooldown=true;
+ $("trashButton").disabled=true;
+ $("cooldownText").textContent="⏳ 1초 후 다시 누를 수 있습니다!";
+
+ let r=Math.random()*100;
+ let reward=0;
+ let message="";
+
+ if(r<70){
+  reward=0;
+  message="거지다 ㅋㅋㅋ 😂";
+ }else if(r<90){
+  reward=100;
+  message="100원 발견! 🪙";
+ }else if(r<99){
+  reward=500;
+  message="500원 발견!! 🎉";
+ }else{
+  reward=1000;
+  message="초대박!! 1000원 발견!! 🤑";
+ }
+
+ balance+=reward;
+ update();
+
+ $("trashResult").textContent=
+  message+"\n+"+reward.toLocaleString()+" 코인";
+
+ setTimeout(()=>{
+  trashCooldown=false;
+  $("trashButton").disabled=busy;
+  $("cooldownText").textContent="다시 도전할 수 있습니다! 🎁";
+ },1000);
+}
+
+// 초기화
+function resetGame(){
+ if(busy)return;
+
+ balance=10000;
+ $("bet").value=100;
+ $("coinArea").innerHTML="";
+ $("result").textContent="게임이 초기화되었습니다!";
+ $("trashResult").textContent="쓰레기통을 눌러보세요!";
+ $("totalBet").textContent="0";
+ $("lastWin").textContent="0";
+ $("correct").textContent="0";
+
+ update();
+}
+
+update();
+updateButtons();
+makeCustom();
+</script>
+
+</body>
+</html>
