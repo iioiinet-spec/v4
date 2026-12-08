@@ -1,0 +1,3383 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D 테니스 챔피언십</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Fonts: Noto Sans KR & Oswald -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700;900&family=Oswald:wght@600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #0f172a;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .font-score {
+            font-family: 'Oswald', sans-serif;
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+        }
+        #game-container > canvas {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        /* 유리 질감 패널 */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.88);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.55), 0 10px 10px -5px rgba(0, 0, 0, 0.35);
+        }
+        .btn-3d {
+            transition: all 0.14s ease;
+            box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45);
+            cursor: pointer;
+        }
+        .btn-3d:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+        }
+        button {
+            cursor: pointer;
+            pointer-events: auto;
+        }
+        @keyframes popFeedback {
+            0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0; }
+            20% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
+            80% { transform: translate(-50%, -60%) scale(1.0); opacity: 1; }
+            100% { transform: translate(-50%, -80%) scale(0.9); opacity: 0; }
+        }
+        .feedback-anim {
+            animation: popFeedback 1.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body class="text-white">
+
+<div id="game-container">
+    <!-- Three.js 캔버스가 최하단(z-index: 1)에 삽입됩니다 -->
+
+    <!-- 분할 화면 구분선 (2P 분할 모드일 때 표시) -->
+    <div id="split-divider" class="hidden fixed top-0 bottom-0 left-1/2 w-1 bg-white/40 z-10 pointer-events-none shadow-[0_0_10px_rgba(0,0,0,0.8)]"></div>
+
+    <!-- 상단 HUD 스코어보드 -->
+    <div id="hud-scoreboard" class="hidden fixed top-3 left-3 z-30 glass-panel rounded-xl overflow-hidden text-sm sm:text-base transition-all pointer-events-auto">
+        <div class="bg-slate-800/95 px-3 py-1.5 flex items-center justify-between gap-3 border-b border-white/10">
+            <span class="font-bold text-amber-400 tracking-wider text-xs sm:text-sm" id="hud-match-info">SINGLES 1v1 • HARD COURT</span>
+            <div class="flex items-center gap-2">
+                <button type="button" id="btn-cam-toggle" class="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 rounded text-xs font-semibold text-slate-100 transition" title="카메라 시점 전환 (C)">
+                    시점 전환 (C)
+                </button>
+                <button type="button" id="btn-pause" class="px-2.5 py-1 bg-rose-600/90 hover:bg-rose-500 rounded text-xs font-semibold text-white transition">
+                    일시정지
+                </button>
+            </div>
+        </div>
+        <table class="w-full text-left border-collapse">
+            <thead>
+                <tr class="text-slate-400 text-xs border-b border-white/10 bg-slate-900/60">
+                    <th class="py-1 px-3 font-medium">TEAM / PLAYER</th>
+                    <th class="py-1 px-2.5 text-center font-medium">SETS</th>
+                    <th class="py-1 px-2.5 text-center font-medium">GAMES</th>
+                    <th class="py-1 px-3 text-center font-bold text-white">PTS</th>
+                </tr>
+            </thead>
+            <tbody>
+                <!-- Team 1 (Near, +Z) Row -->
+                <tr class="border-b border-white/10">
+                    <td class="py-1.5 px-3 font-bold flex items-center gap-2">
+                        <span id="p1-serve-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block shadow-[0_0_8px_#fbbf24]"></span>
+                        <span class="text-sky-400" id="p1-name">PLAYER 1</span>
+                    </td>
+                    <td class="py-1.5 px-2.5 text-center font-score text-lg text-slate-300" id="p1-sets">0</td>
+                    <td class="py-1.5 px-2.5 text-center font-score text-lg text-white" id="p1-games">0</td>
+                    <td class="py-1.5 px-3 text-center font-score text-xl font-bold bg-amber-500/20 text-amber-300" id="p1-pts">0</td>
+                </tr>
+                <!-- Team 2 (Far, -Z) Row -->
+                <tr>
+                    <td class="py-1.5 px-3 font-bold flex items-center gap-2">
+                        <span id="p2-serve-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 opacity-0 inline-block shadow-[0_0_8px_#fbbf24]"></span>
+                        <span class="text-rose-400" id="p2-name">CPU (보통)</span>
+                    </td>
+                    <td class="py-1.5 px-2.5 text-center font-score text-lg text-slate-300" id="p2-sets">0</td>
+                    <td class="py-1.5 px-2.5 text-center font-score text-lg text-white" id="p2-games">0</td>
+                    <td class="py-1.5 px-3 text-center font-score text-xl font-bold bg-amber-500/20 text-amber-300" id="p2-pts">0</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- 우측 상단 미니맵 (코트 레이더) -->
+    <div id="hud-minimap" class="hidden fixed top-3 right-3 z-20 glass-panel p-2 rounded-xl flex flex-col items-center pointer-events-none">
+        <span class="text-[10px] font-bold text-slate-400 tracking-widest mb-1" id="minimap-mode-tag">SINGLES RADAR</span>
+        <canvas id="minimap-canvas" width="96" height="164" class="rounded bg-slate-900/90 border border-white/10"></canvas>
+    </div>
+
+    <!-- 중앙 판정 및 타이밍 피드백 알림 -->
+    <div id="feedback-container" class="fixed top-1/3 left-1/2 z-30 pointer-events-none text-center"></div>
+
+    <!-- 하단 플레이어 파워 & 스윙 게이지 HUD (최대 4인 표시 지원) -->
+    <div id="hud-controls-bar" class="hidden fixed bottom-3 left-1/2 -translate-x-1/2 z-20 grid grid-cols-1 sm:grid-cols-2 lg:flex items-center gap-2.5 w-full max-w-6xl px-3 pointer-events-none">
+        <!-- P1 파워 & 샷 상태 -->
+        <div id="p1-hud-panel" class="glass-panel px-3 py-2 rounded-xl flex-1 w-full">
+            <div class="flex justify-between items-center text-xs mb-1">
+                <span class="font-bold text-sky-400">1P (하단)</span>
+                <span id="p1-shot-type" class="font-bold text-amber-300">READY</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden p-0.5 border border-white/10 relative">
+                <div id="p1-power-bar" class="h-full w-0 bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 rounded-full transition-all duration-75"></div>
+                <div class="absolute top-0 bottom-0 left-[75%] w-1 bg-white shadow-[0_0_6px_#fff]"></div>
+            </div>
+            <div class="text-[10px] text-slate-300 mt-1 flex flex-wrap gap-x-2 justify-between">
+                <span>이동: <b class="text-white">WASD</b></span>
+                <span>탑스핀: <b class="text-amber-300">Space</b></span>
+                <span>슬라이스: <b class="text-sky-300">E</b></span>
+                <span>로브: <b class="text-emerald-300">Q</b></span>
+            </div>
+        </div>
+
+        <!-- P2 파워 & 샷 상태 -->
+        <div id="p2-hud-panel" class="hidden glass-panel px-3 py-2 rounded-xl flex-1 w-full">
+            <div class="flex justify-between items-center text-xs mb-1">
+                <span class="font-bold text-rose-400" id="p2-hud-label">2P</span>
+                <span id="p2-shot-type" class="font-bold text-amber-300">READY</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden p-0.5 border border-white/10 relative">
+                <div id="p2-power-bar" class="h-full w-0 bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 rounded-full transition-all duration-75"></div>
+                <div class="absolute top-0 bottom-0 left-[75%] w-1 bg-white shadow-[0_0_6px_#fff]"></div>
+            </div>
+            <div class="text-[10px] text-slate-300 mt-1 flex flex-wrap gap-x-2 justify-between">
+                <span>이동: <b class="text-white">방향키</b></span>
+                <span>탑스핀: <b class="text-amber-300">Enter</b></span>
+                <span>슬라이스: <b class="text-sky-300">.</b></span>
+                <span>로브: <b class="text-emerald-300">/</b></span>
+            </div>
+        </div>
+
+        <!-- P3 파워 & 샷 상태 (3인/4인 대전) -->
+        <div id="p3-hud-panel" class="hidden glass-panel px-3 py-2 rounded-xl flex-1 w-full">
+            <div class="flex justify-between items-center text-xs mb-1">
+                <span class="font-bold text-emerald-400">3P (상단)</span>
+                <span id="p3-shot-type" class="font-bold text-amber-300">READY</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden p-0.5 border border-white/10 relative">
+                <div id="p3-power-bar" class="h-full w-0 bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 rounded-full transition-all duration-75"></div>
+                <div class="absolute top-0 bottom-0 left-[75%] w-1 bg-white shadow-[0_0_6px_#fff]"></div>
+            </div>
+            <div class="text-[10px] text-slate-300 mt-1 flex flex-wrap gap-x-2 justify-between">
+                <span>이동: <b class="text-white">IJKL</b></span>
+                <span>탑스핀: <b class="text-amber-300">O</b></span>
+                <span>슬라이스: <b class="text-sky-300">U</b></span>
+                <span>로브: <b class="text-emerald-300">P</b></span>
+            </div>
+        </div>
+
+        <!-- P4 파워 & 샷 상태 (4인 대전) -->
+        <div id="p4-hud-panel" class="hidden glass-panel px-3 py-2 rounded-xl flex-1 w-full">
+            <div class="flex justify-between items-center text-xs mb-1">
+                <span class="font-bold text-amber-300">4P (상단)</span>
+                <span id="p4-shot-type" class="font-bold text-amber-300">READY</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden p-0.5 border border-white/10 relative">
+                <div id="p4-power-bar" class="h-full w-0 bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 rounded-full transition-all duration-75"></div>
+                <div class="absolute top-0 bottom-0 left-[75%] w-1 bg-white shadow-[0_0_6px_#fff]"></div>
+            </div>
+            <div class="text-[10px] text-slate-300 mt-1 flex flex-wrap gap-x-2 justify-between">
+                <span>이동: <b class="text-white">TFGH</b></span>
+                <span>탑스핀: <b class="text-amber-300">R</b></span>
+                <span>슬라이스: <b class="text-sky-300">Y</b></span>
+                <span>로브: <b class="text-emerald-300">V</b></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 모바일 터치 컨트롤 (작은 화면 전용) -->
+    <div id="mobile-controls" class="hidden fixed bottom-24 left-4 right-4 z-30 flex justify-between items-end sm:hidden pointer-events-auto">
+        <div class="grid grid-cols-3 gap-1 w-32 h-32">
+            <div></div>
+            <button type="button" data-key="KeyW" class="touch-btn bg-white/25 active:bg-white/50 rounded-lg flex items-center justify-center font-bold">▲</button>
+            <div></div>
+            <button type="button" data-key="KeyA" class="touch-btn bg-white/25 active:bg-white/50 rounded-lg flex items-center justify-center font-bold">◀</button>
+            <button type="button" data-key="KeyS" class="touch-btn bg-white/25 active:bg-white/50 rounded-lg flex items-center justify-center font-bold">▼</button>
+            <button type="button" data-key="KeyD" class="touch-btn bg-white/25 active:bg-white/50 rounded-lg flex items-center justify-center font-bold">▶</button>
+        </div>
+        <div class="flex flex-col gap-2">
+            <button type="button" data-shot="LOB" class="touch-shot px-4 py-2 bg-emerald-600/90 active:bg-emerald-500 rounded-xl font-bold text-xs shadow-lg">로브 (LOB)</button>
+            <button type="button" data-shot="SLICE" class="touch-shot px-4 py-2 bg-sky-600/90 active:bg-sky-500 rounded-xl font-bold text-xs shadow-lg">슬라이스 (SLICE)</button>
+            <button type="button" data-shot="TOPSPIN" class="touch-shot px-5 py-3 bg-amber-500 active:bg-amber-400 text-slate-950 rounded-xl font-black text-sm shadow-lg">스윙 / 서브</button>
+        </div>
+    </div>
+
+    <!-- 메인 시작 메뉴 화면 (z-index: 40, pointer-events: auto 보장) -->
+    <div id="start-screen" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md pointer-events-auto">
+        <div class="glass-panel max-w-2xl w-full rounded-2xl p-6 sm:p-8 border border-white/20 shadow-2xl max-h-[92vh] overflow-y-auto pointer-events-auto">
+            <div class="text-center mb-5">
+                <div class="inline-block px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold tracking-widest mb-2 border border-amber-400/30">
+                    THREE.JS 3D SPORTS ACTION
+                </div>
+                <h1 class="text-3xl sm:text-5xl font-black tracking-tight text-white drop-shadow-lg">
+                    3D 테니스 <span class="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 to-emerald-400">챔피언십</span>
+                </h1>
+                <p class="text-slate-300 text-sm mt-1.5">실제 테니스 물리 엔진과 정식 규칙이 적용된 3D 코트 대전</p>
+            </div>
+
+            <!-- 게임 설정 옵션 -->
+            <div class="space-y-4">
+                <!-- 1. 게임 모드 선택 (1:1 단식 및 2:2 복식 최대 4인) -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">1. 게임 모드 선택 (단식 1:1 / 복식 2:2 최대 4인)</label>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button type="button" data-mode="1P_SINGLES" class="mode-btn p-3 rounded-xl border-2 border-amber-400 bg-amber-500/20 text-left transition">
+                            <div class="font-bold text-sm text-white flex items-center justify-between pointer-events-none">
+                                <span>1:1 단식 (1P vs AI)</span>
+                                <span class="text-[10px] px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-black">SINGLES</span>
+                            </div>
+                            <p class="text-[11px] text-slate-300 mt-0.5 pointer-events-none">단계별 AI와 정통 1대1 싱글 매치</p>
+                        </button>
+                        <button type="button" data-mode="2P_SINGLES" class="mode-btn p-3 rounded-xl border-2 border-white/10 bg-slate-800/60 hover:bg-slate-800 text-left transition">
+                            <div class="font-bold text-sm text-white flex items-center justify-between pointer-events-none">
+                                <span>1:1 단식 (1P vs 2P)</span>
+                                <span class="text-[10px] px-2 py-0.5 rounded bg-sky-400 text-slate-950 font-black">2P VS</span>
+                            </div>
+                            <p class="text-[11px] text-slate-300 mt-0.5 pointer-events-none">로컬 2인 1대1 대결 (분할/쿼터뷰 지원)</p>
+                        </button>
+                        <button type="button" data-mode="1P_DOUBLES" class="mode-btn p-3 rounded-xl border-2 border-white/10 bg-slate-800/60 hover:bg-slate-800 text-left transition">
+                            <div class="font-bold text-sm text-white flex items-center justify-between pointer-events-none">
+                                <span>2:2 복식 (1P+AI vs AI+AI)</span>
+                                <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-400 text-slate-950 font-black">DOUBLES</span>
+                            </div>
+                            <p class="text-[11px] text-slate-300 mt-0.5 pointer-events-none">AI 파트너와 함께 전위/후위 복식 플레이</p>
+                        </button>
+                        <button type="button" data-mode="2P_COOP_DOUBLES" class="mode-btn p-3 rounded-xl border-2 border-white/10 bg-slate-800/60 hover:bg-slate-800 text-left transition">
+                            <div class="font-bold text-sm text-white flex items-center justify-between pointer-events-none">
+                                <span>2:2 복식 협동 (1P+2P vs AI)</span>
+                                <span class="text-[10px] px-2 py-0.5 rounded bg-teal-400 text-slate-950 font-black">2P CO-OP</span>
+                            </div>
+                            <p class="text-[11px] text-slate-300 mt-0.5 pointer-events-none">1P와 2P가 같은 팀이 되어 AI 복식조 격파</p>
+                        </button>
+                        <button type="button" data-mode="4P_DOUBLES" class="mode-btn sm:col-span-2 p-3 rounded-xl border-2 border-white/10 bg-slate-800/60 hover:bg-slate-800 text-left transition">
+                            <div class="font-bold text-sm text-white flex items-center justify-between pointer-events-none">
+                                <span>2:2 복식 4인 대전 (1P+2P vs 3P+4P)</span>
+                                <span class="text-[10px] px-2 py-0.5 rounded bg-rose-400 text-slate-950 font-black">MAX 4 PLAYERS</span>
+                            </div>
+                            <p class="text-[11px] text-slate-300 mt-0.5 pointer-events-none">한 키보드에서 최대 4명 동시 조작! (1P·2P 하단 팀 vs 3P·4P 상단 팀)</p>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 2. AI 난이도 설정 -->
+                <div id="difficulty-section">
+                    <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">2. AI 난이도 설정</label>
+                    <div class="grid grid-cols-3 gap-2.5">
+                        <button type="button" data-diff="EASY" class="diff-btn py-2.5 px-3 rounded-xl border border-white/15 bg-slate-800/70 hover:bg-slate-700 font-bold text-sm transition">
+                            쉬움
+                        </button>
+                        <button type="button" data-diff="NORMAL" class="diff-btn py-2.5 px-3 rounded-xl border-2 border-emerald-400 bg-emerald-500/20 font-bold text-sm text-emerald-300 transition">
+                            보통
+                        </button>
+                        <button type="button" data-diff="HARD" class="diff-btn py-2.5 px-3 rounded-xl border border-white/15 bg-slate-800/70 hover:bg-slate-700 font-bold text-sm transition">
+                            어려움
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 다인용 카메라 설정 -->
+                <div id="cam-2p-section" class="hidden">
+                    <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">2. 다인용 카메라 뷰 설정 (경기 중 C키로 변경 가능)</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button type="button" data-cam2p="BROADCAST" class="cam2p-btn py-2 px-2.5 rounded-xl border-2 border-sky-400 bg-sky-500/20 font-bold text-xs text-sky-300 transition">
+                            쿼터뷰 (추천)
+                        </button>
+                        <button type="button" data-cam2p="SPLIT" class="cam2p-btn py-2 px-2.5 rounded-xl border border-white/15 bg-slate-800/70 hover:bg-slate-700 font-bold text-xs transition">
+                            좌우 분할 뷰
+                        </button>
+                        <button type="button" data-cam2p="TV" class="cam2p-btn py-2 px-2.5 rounded-xl border border-white/15 bg-slate-800/70 hover:bg-slate-700 font-bold text-xs transition">
+                            TV 중계 하이뷰
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3. 코트 표면 테마 선택 -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">3. 코트 표면 (바운드 물리 반영)</label>
+                    <div class="grid grid-cols-3 gap-2.5">
+                        <button type="button" data-court="HARD" class="court-btn p-3 rounded-xl border-2 border-sky-400 bg-sky-500/20 text-center transition">
+                            <div class="w-6 h-6 rounded-full bg-blue-600 mx-auto mb-1 border-2 border-white pointer-events-none"></div>
+                            <div class="font-bold text-sm pointer-events-none">하드 코트</div>
+                            <div class="text-[11px] text-slate-300 pointer-events-none">표준 속도 & 바운드</div>
+                        </button>
+                        <button type="button" data-court="CLAY" class="court-btn p-3 rounded-xl border border-white/15 bg-slate-800/70 hover:bg-slate-700 text-center transition">
+                            <div class="w-6 h-6 rounded-full bg-orange-600 mx-auto mb-1 border-2 border-white pointer-events-none"></div>
+                            <div class="font-bold text-sm pointer-events-none">클레이 코트</div>
+                            <div class="text-[11px] text-slate-300 pointer-events-none">느린 구속 & 높은 바운드</div>
+                        </button>
+                        <button type="button" data-court="GRASS" class="court-btn p-3 rounded-xl border border-white/15 bg-slate-800/70 hover:bg-slate-700 text-center transition">
+                            <div class="w-6 h-6 rounded-full bg-emerald-600 mx-auto mb-1 border-2 border-white pointer-events-none"></div>
+                            <div class="font-bold text-sm pointer-events-none">잔디 코트</div>
+                            <div class="text-[11px] text-slate-300 pointer-events-none">빠른 구속 & 낮은 바운드</div>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 4. 매치 길이 선택 -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">4. 매치 규칙</label>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <button type="button" data-games="3" class="games-btn py-2 px-3 rounded-xl border-2 border-amber-400 bg-amber-500/20 font-bold text-sm text-amber-300 transition">
+                            단판 3게임 선승 (빠른 대전)
+                        </button>
+                        <button type="button" data-games="6" class="games-btn py-2 px-3 rounded-xl border border-white/15 bg-slate-800/70 hover:bg-slate-700 font-bold text-sm transition">
+                            정식 1세트 (6게임 선승)
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 조작법 요약 박스 -->
+            <div class="mt-4 p-3 rounded-xl bg-slate-900/90 border border-white/10 text-xs text-slate-300 space-y-1">
+                <div class="font-bold text-amber-400">최대 4인 키보드 조작 & 복식 규칙 안내</div>
+                <p>• <b>1P (파랑):</b> <span class="text-white font-semibold">WASD</span> 이동 | <span class="text-amber-300">Space</span> 탑스핀 | <span class="text-sky-300">E</span> 슬라이스 | <span class="text-emerald-300">Q</span> 로브</p>
+                <p>• <b>2P (빨강):</b> <span class="text-white font-semibold">방향키</span> 이동 | <span class="text-amber-300">Enter</span> 탑스핀 | <span class="text-sky-300">. (마침표)</span> 슬라이스 | <span class="text-emerald-300">/ (슬래시)</span> 로브</p>
+                <p>• <b>3P (초록):</b> <span class="text-white font-semibold">IJKL</span> 이동 | <span class="text-amber-300">O</span> 탑스핀 | <span class="text-sky-300">U</span> 슬라이스 | <span class="text-emerald-300">P</span> 로브</p>
+                <p>• <b>4P (노랑):</b> <span class="text-white font-semibold">TFGH</span> 이동 | <span class="text-amber-300">R</span> 탑스핀 | <span class="text-sky-300">Y</span> 슬라이스 | <span class="text-emerald-300">V</span> 로브</p>
+            </div>
+
+            <div class="mt-3 text-center text-xs font-bold tracking-wide text-slate-400">SCM -&nbsp; Ph.D KIM</div>
+
+            <button type="button" id="btn-start-match" class="btn-3d mt-5 w-full py-4 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-lg tracking-wide shadow-xl">
+                경기 시작하기 (START MATCH)
+            </button>
+        </div>
+    </div>
+
+    <!-- 일시정지 모달 -->
+    <div id="pause-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm pointer-events-auto">
+        <div class="glass-panel max-w-sm w-full rounded-2xl p-6 text-center space-y-4">
+            <h2 class="text-2xl font-black text-white">경기 일시정지</h2>
+            <p class="text-sm text-slate-300">잠시 숨을 고르세요. 경기를 계속하거나 처음 메뉴로 돌아갈 수 있습니다.</p>
+            <div class="space-y-2.5 pt-2">
+                <button type="button" id="btn-resume" class="btn-3d w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold">
+                    경기 계속하기
+                </button>
+                <button type="button" id="btn-restart" class="btn-3d w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold">
+                    현재 설정으로 다시하기
+                </button>
+                <button type="button" id="btn-main-menu" class="btn-3d w-full py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold">
+                    메인 메뉴로 나가기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 경기 종료 결과 모달 -->
+    <div id="gameover-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md pointer-events-auto">
+        <div class="glass-panel max-w-md w-full rounded-2xl p-7 text-center space-y-5 border-2 border-amber-400/50">
+            <div>
+                <div class="text-xs font-bold text-amber-400 tracking-widest uppercase">GAME, SET AND MATCH!</div>
+                <h2 id="winner-title" class="text-3xl font-black text-white mt-1">PLAYER 1 승리!</h2>
+            </div>
+            <div class="bg-slate-900/90 rounded-xl p-4 border border-white/10">
+                <div class="text-xs text-slate-400 mb-2 font-bold">최종 스코어</div>
+                <div class="flex justify-around items-center text-xl font-score">
+                    <div>
+                        <div class="text-xs text-sky-400 font-sans font-bold" id="final-p1-name">PLAYER 1</div>
+                        <div class="text-3xl font-bold text-white mt-1" id="final-p1-score">6</div>
+                    </div>
+                    <div class="text-slate-500 text-sm">VS</div>
+                    <div>
+                        <div class="text-xs text-rose-400 font-sans font-bold" id="final-p2-name">CPU</div>
+                        <div class="text-3xl font-bold text-white mt-1" id="final-p2-score">4</div>
+                    </div>
+                </div>
+            </div>
+            <div class="space-y-2.5">
+                <button type="button" id="btn-rematch" class="btn-3d w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-black text-base">
+                    리매치 (다시 대결)
+                </button>
+                <button type="button" id="btn-end-menu" class="btn-3d w-full py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-sm">
+                    메인 메뉴로 돌아가기
+                </button>
+                <div class="pt-1 text-center text-xs font-bold tracking-wide text-slate-500">SCM -&nbsp; Ph.D KIM</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * ============================================================================
+ * 1. WEB AUDIO API 사운드 합성기 (외부 파일 없이 실시간 테니스 효과음 생성)
+ * ============================================================================
+ */
+class SoundEngine {
+    constructor() {
+        this.ctx = null;
+        this.muted = false;
+    }
+
+    init() {
+        try {
+            if (!this.ctx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (AudioContext) {
+                    this.ctx = new AudioContext();
+                }
+            }
+            if (this.ctx && this.ctx.state === 'suspended') {
+                this.ctx.resume();
+            }
+        } catch (err) {
+            // 오디오 초기화 실패 시에도 게임 진행이 멈추지 않도록 안전 처리
+        }
+    }
+
+    playHit(power = 1.0, shotType = 'TOPSPIN') {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = shotType === 'SLICE' ? 'triangle' : 'sine';
+        const baseFreq = shotType === 'SMASH' ? 190 : (shotType === 'LOB' ? 280 : 220);
+        osc.frequency.setValueAtTime(baseFreq * (0.9 + power * 0.25), now);
+        osc.frequency.exponentialRampToValueAtTime(65, now + 0.14);
+
+        gain.gain.setValueAtTime(Math.min(0.6, 0.35 * power), now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.16);
+
+        const bufferSize = Math.floor(this.ctx.sampleRate * 0.08);
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.3));
+        }
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = shotType === 'SLICE' ? 1800 : 1100;
+
+        const noiseGain = this.ctx.createGain();
+        noiseGain.gain.setValueAtTime(0.4 * power, now);
+        noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.08);
+
+        noise.connect(filter);
+        filter.connect(noiseGain);
+        noiseGain.connect(this.ctx.destination);
+        noise.start(now);
+    }
+
+    playBounce(speedRatio = 1.0) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(45, now + 0.09);
+
+        const vol = Math.min(0.45, Math.max(0.05, speedRatio * 0.3));
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.1);
+    }
+
+    playNet() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(95, now);
+        osc.frequency.linearRampToValueAtTime(55, now + 0.18);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.2);
+    }
+
+    playCall(isGood) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        if (isGood) {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(523.25, now);
+            osc.frequency.setValueAtTime(659.25, now + 0.08);
+            gain.gain.setValueAtTime(0.2, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.3);
+        } else {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(160, now);
+            osc.frequency.setValueAtTime(130, now + 0.12);
+            gain.gain.setValueAtTime(0.22, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.34);
+        }
+    }
+
+    playApplause() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const duration = 1.2;
+        const bufferSize = Math.floor(this.ctx.sampleRate * duration);
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+            data[i] = Math.random() * 2 - 1;
+        }
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 900;
+        filter.Q.value = 0.7;
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.01, now);
+        gain.gain.linearRampToValueAtTime(0.18, now + 0.25);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        noise.start(now);
+    }
+}
+
+const sound = new SoundEngine();
+
+/**
+ * ============================================================================
+ * 2. 게임 상수 및 코트 규격 (실제 테니스 코트 비율 1:1 미터 스케일)
+ * ============================================================================
+ */
+const COURT_SPECS = {
+    LENGTH: 23.77,
+    HALF_LENGTH: 11.885,
+    SINGLES_WIDTH: 8.23,
+    HALF_SINGLES: 4.115,
+    DOUBLES_WIDTH: 10.97,
+    HALF_DOUBLES: 5.485,
+    SERVICE_LINE: 6.40,
+    NET_HEIGHT_CENTER: 0.914,
+    NET_HEIGHT_POST: 1.07,
+    BALL_RADIUS: 0.13
+};
+
+const COURT_THEMES = {
+    HARD: {
+        name: 'HARD COURT',
+        innerColor: '#1d4ed8',
+        outerColor: '#15803d',
+        speedMult: 1.0,
+        bounceRestitution: 0.78,
+        friction: 0.985
+    },
+    CLAY: {
+        name: 'CLAY COURT',
+        innerColor: '#c2410c',
+        outerColor: '#9a3412',
+        speedMult: 0.88,
+        bounceRestitution: 0.84,
+        friction: 0.965
+    },
+    GRASS: {
+        name: 'GRASS COURT',
+        innerColor: '#15803d',
+        outerColor: '#166534',
+        speedMult: 1.12,
+        bounceRestitution: 0.68,
+        friction: 0.992
+    }
+};
+
+const AI_CONFIGS = {
+    EASY:   { speed: 6.4, reactionDelay: 0.16, errorMargin: 1.05, powerMult: 0.82, firstReturnBonus: 0.92, label: 'CPU (쉬움)' },
+    NORMAL: { speed: 8.4, reactionDelay: 0.07, errorMargin: 0.50, powerMult: 0.95, firstReturnBonus: 0.98, label: 'CPU (보통)' },
+    HARD:   { speed: 10.5, reactionDelay: 0.02, errorMargin: 0.16, powerMult: 1.08, firstReturnBonus: 1.00, label: 'CPU (어려움)' }
+};
+
+/**
+ * ============================================================================
+ * 3. 전역 게임 상태 관리
+ * ============================================================================
+ */
+const gameState = {
+    status: 'MENU', // MENU, PLAYING, PAUSED, GAMEOVER
+    mode: '1P_SINGLES',
+    isDoubles: false,
+    difficulty: 'NORMAL',
+    courtType: 'HARD',
+    gamesToWin: 3,
+    camModeMulti: 'BROADCAST',
+    camModeSingle: 'DYNAMIC',
+
+    serverTeam: 1,
+    serveRotationIdx: 0,
+    activeServerSlot: 0,
+    serveSide: 'DEUCE',
+    serveFaults: 0,
+    phase: 'SERVE_READY', // SERVE_READY, SERVE_TOSS, RALLY, POINT_END
+
+    score: {
+        p1: { points: 0, games: 0, sets: 0 },
+        p2: { points: 0, games: 0, sets: 0 }
+    },
+
+    ball: {
+        pos: new THREE.Vector3(0, 1.0, 11.8),
+        vel: new THREE.Vector3(0, 0, 0),
+        spin: new THREE.Vector3(0, 0, 0),
+        lastHitterSlot: -1,
+        lastHitterTeam: 0,
+        bounceCount: 0,
+        lastBounceIn: true,
+        isServeBall: false,
+        isFirstReturnPending: false,
+        trail: []
+    },
+
+    players: [],
+    keys: {},
+    pointTimer: 0
+};
+
+/**
+ * ============================================================================
+ * 4. THREE.JS 씬, 카메라, 조명, 테니스 코트 및 3D 캐릭터 구축
+ * ============================================================================
+ */
+let scene, renderer, camera1, camera2;
+let courtMesh, outerCourtMesh, netMesh;
+let crowdState = null, scoreboardCanvas = null, scoreboardTex = null;
+let ballMesh, ballShadowMesh, bounceMarkerMesh, landingTargetMesh;
+let trailLine, trailGeometry;
+const MAX_TRAIL_POINTS = 35;
+
+function initThree() {
+    const container = document.getElementById('game-container');
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0c192c');
+    scene.fog = new THREE.FogExp2('#0c192c', 0.0085);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.insertBefore(renderer.domElement, container.firstChild);
+
+    camera1 = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 200);
+    camera1.position.set(0, 8.5, 20.5);
+    camera1.lookAt(0, 0.8, 0);
+
+    camera2 = new THREE.PerspectiveCamera(48, (window.innerWidth / 2) / window.innerHeight, 0.1, 200);
+    camera2.position.set(0, 8.5, -20.5);
+    camera2.lookAt(0, 0.8, 0);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff8eb, 0.95);
+    dirLight.position.set(18, 28, 16);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.camera.near = 5;
+    dirLight.shadow.camera.far = 75;
+    const d = 26;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    const backLight = new THREE.DirectionalLight(0x93c5fd, 0.35);
+    backLight.position.set(-15, 18, -20);
+    scene.add(backLight);
+
+    buildStadiumAndCourt();
+    buildBallAndEffects();
+    rebuildPlayersForMode();
+
+    window.addEventListener('resize', onWindowResize);
+}
+
+/**
+ * 테니스 공, 그림자, 바운드 마커, 낙하 타겟 링 및 궤적 트레일 생성
+ */
+function buildBallAndEffects() {
+    // 1. 형광 노란색 테니스 공
+    const ballGeo = new THREE.SphereGeometry(COURT_SPECS.BALL_RADIUS, 20, 20);
+    const ballMat = new THREE.MeshStandardMaterial({
+        color: 0xd9f99d,
+        emissive: 0x3f6212,
+        emissiveIntensity: 0.35,
+        roughness: 0.65
+    });
+    ballMesh = new THREE.Mesh(ballGeo, ballMat);
+    ballMesh.castShadow = true;
+    scene.add(ballMesh);
+
+    // 2. 바닥 그림자
+    const shadowGeo = new THREE.CircleGeometry(COURT_SPECS.BALL_RADIUS * 1.25, 16);
+    const shadowMat = new THREE.MeshBasicMaterial({
+        color: 0x000000,
+        transparent: true,
+        opacity: 0.42
+    });
+    ballShadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+    ballShadowMesh.rotation.x = -Math.PI / 2;
+    ballShadowMesh.position.y = 0.015;
+    scene.add(ballShadowMesh);
+
+    // 3. 바운드 착지 마커
+    const markerGeo = new THREE.RingGeometry(0.12, 0.28, 24);
+    const markerMat = new THREE.MeshBasicMaterial({
+        color: 0x34d399,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0
+    });
+    bounceMarkerMesh = new THREE.Mesh(markerGeo, markerMat);
+    bounceMarkerMesh.rotation.x = -Math.PI / 2;
+    scene.add(bounceMarkerMesh);
+
+    // 4. 예상 낙하 타겟 링
+    const targetGeo = new THREE.RingGeometry(0.24, 0.34, 24);
+    const targetMat = new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.55
+    });
+    landingTargetMesh = new THREE.Mesh(targetGeo, targetMat);
+    landingTargetMesh.rotation.x = -Math.PI / 2;
+    landingTargetMesh.visible = false;
+    scene.add(landingTargetMesh);
+
+    // 5. 공 비행 궤적 트레일 라인
+    trailGeometry = new THREE.BufferGeometry();
+    const positions = new Float32Array(MAX_TRAIL_POINTS * 3);
+    trailGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const trailMaterial = new THREE.LineBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.5
+    });
+    trailLine = new THREE.Line(trailGeometry, trailMaterial);
+    scene.add(trailLine);
+}
+
+/**
+ * 게임 모드에 맞춰 플레이어 엔티티(2명 또는 4명) 재구성
+ */
+function rebuildPlayersForMode() {
+    gameState.players.forEach(p => {
+        if (p.mesh) scene.remove(p.mesh);
+    });
+    gameState.players = [];
+
+    gameState.isDoubles = gameState.mode.includes('DOUBLES');
+    const slotConfigs = [];
+
+    if (!gameState.isDoubles) {
+        slotConfigs.push({
+            slot: 0, team: 1, isHuman: true, humanId: 1,
+            tag: '1P', tagColor: '#38bdf8', shirt: 0x0284c7, shorts: 0xf8fafc, role: 'BASELINE'
+        });
+        const is2P = gameState.mode === '2P_SINGLES';
+        slotConfigs.push({
+            slot: 1, team: 2, isHuman: is2P, humanId: is2P ? 2 : 0,
+            tag: is2P ? '2P' : 'CPU', tagColor: '#fb7185', shirt: 0xe11d48, shorts: 0x1e293b, role: 'BASELINE'
+        });
+    } else {
+        slotConfigs.push({
+            slot: 0, team: 1, isHuman: true, humanId: 1,
+            tag: '1P', tagColor: '#38bdf8', shirt: 0x0284c7, shorts: 0xf8fafc, role: 'BASELINE'
+        });
+
+        const is3PHuman = gameState.mode === '4P_DOUBLES';
+        slotConfigs.push({
+            slot: 1, team: 2, isHuman: is3PHuman, humanId: is3PHuman ? 3 : 0,
+            tag: is3PHuman ? '3P' : 'CPU 1', tagColor: is3PHuman ? '#34d399' : '#fb7185',
+            shirt: is3PHuman ? 0x059669 : 0xe11d48, shorts: 0x1e293b, role: 'BASELINE'
+        });
+
+        const is2PHuman = (gameState.mode === '2P_COOP_DOUBLES' || gameState.mode === '4P_DOUBLES');
+        slotConfigs.push({
+            slot: 2, team: 1, isHuman: is2PHuman, humanId: is2PHuman ? 2 : 0,
+            tag: is2PHuman ? '2P' : 'AI 파트너', tagColor: is2PHuman ? '#fb7185' : '#7dd3fc',
+            shirt: is2PHuman ? 0xe11d48 : 0x0369a1, shorts: 0xf8fafc, role: 'NET'
+        });
+
+        const is4PHuman = gameState.mode === '4P_DOUBLES';
+        slotConfigs.push({
+            slot: 3, team: 2, isHuman: is4PHuman, humanId: is4PHuman ? 4 : 0,
+            tag: is4PHuman ? '4P' : 'CPU 2', tagColor: is4PHuman ? '#fbbf24' : '#fda4af',
+            shirt: is4PHuman ? 0xd97706 : 0xbe123c, shorts: 0x1e293b, role: 'NET'
+        });
+    }
+
+    slotConfigs.forEach(cfg => {
+        gameState.players.push(createPlayerEntity(cfg));
+    });
+}
+
+function buildStadiumAndCourt() {
+    const theme = COURT_THEMES[gameState.courtType];
+
+    /* ======================================================================
+       1. 밤하늘 돔과 별
+       ====================================================================== */
+    (function buildSky() {
+        const cv = document.createElement('canvas');
+        cv.width = 16; cv.height = 256;
+        const g = cv.getContext('2d');
+        const grd = g.createLinearGradient(0, 0, 0, 256);
+        grd.addColorStop(0.00, '#04060d');
+        grd.addColorStop(0.42, '#091430');
+        grd.addColorStop(0.70, '#14264a');
+        grd.addColorStop(1.00, '#20395f');
+        g.fillStyle = grd;
+        g.fillRect(0, 0, 16, 256);
+        const tex = new THREE.CanvasTexture(cv);
+        const dome = new THREE.Mesh(
+            new THREE.SphereGeometry(150, 24, 16),
+            new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false })
+        );
+        dome.renderOrder = -10;
+        scene.add(dome);
+
+        const N = 460;
+        const pos = new Float32Array(N * 3);
+        for (let i = 0; i < N; i++) {
+            const r = 138;
+            const th = Math.random() * Math.PI * 2;
+            const ph = Math.acos(0.08 + Math.random() * 0.88);
+            pos[i * 3] = r * Math.sin(ph) * Math.cos(th);
+            pos[i * 3 + 1] = r * Math.cos(ph) + 14;
+            pos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
+        }
+        const sg = new THREE.BufferGeometry();
+        sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        scene.add(new THREE.Points(sg, new THREE.PointsMaterial({
+            color: 0xd4e4ff, size: 1.0, sizeAttenuation: true,
+            fog: false, transparent: true, opacity: 0.75
+        })));
+    })();
+
+    /* ======================================================================
+       2. 코트 바닥 (런오프 포함)
+       ====================================================================== */
+    const APRON_W = 21.4;
+    const APRON_L = 37.0;
+
+    const outerGeo = new THREE.PlaneGeometry(APRON_W, APRON_L);
+    /* 야간 조명 톤에 맞춰 코트 바깥면을 살짝 가라앉힌다 */
+    const outerMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(theme.outerColor).multiplyScalar(0.72), roughness: 0.9
+    });
+    outerCourtMesh = new THREE.Mesh(outerGeo, outerMat);
+    outerCourtMesh.rotation.x = -Math.PI / 2;
+    outerCourtMesh.position.y = -0.012;
+    outerCourtMesh.receiveShadow = true;
+    scene.add(outerCourtMesh);
+
+    const innerGeo = new THREE.PlaneGeometry(COURT_SPECS.DOUBLES_WIDTH + 1.6, COURT_SPECS.LENGTH + 4.2);
+    const innerMat = new THREE.MeshStandardMaterial({ color: theme.innerColor, roughness: 0.74 });
+    courtMesh = new THREE.Mesh(innerGeo, innerMat);
+    courtMesh.rotation.x = -Math.PI / 2;
+    courtMesh.position.y = 0.0;
+    courtMesh.receiveShadow = true;
+    scene.add(courtMesh);
+
+    /* 코트 둘레 저지대 — 런오프와 관중석 사이 단차 */
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x0a1626, roughness: 0.95 });
+    const rimH = 0.22;
+    [[0, -APRON_L / 2, APRON_W, 0.5], [0, APRON_L / 2, APRON_W, 0.5]].forEach(function (s) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(s[2], rimH, s[3]), rimMat);
+        m.position.set(s[0], rimH / 2, s[1]);
+        scene.add(m);
+    });
+    [[-APRON_W / 2, 0, 0.5, APRON_L], [APRON_W / 2, 0, 0.5, APRON_L]].forEach(function (s) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(s[2], rimH, s[3]), rimMat);
+        m.position.set(s[0], rimH / 2, s[1]);
+        scene.add(m);
+    });
+
+    /* ======================================================================
+       3. 코트 라인
+       ====================================================================== */
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xf8fbff });
+    const addLine = (w, l, x, z) => {
+        const geo = new THREE.PlaneGeometry(w, l);
+        const mesh = new THREE.Mesh(geo, lineMat);
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.set(x, 0.008, z);
+        scene.add(mesh);
+    };
+
+    const lw = 0.08;
+    const hl = COURT_SPECS.HALF_LENGTH;
+    const hs = COURT_SPECS.HALF_SINGLES;
+    const hd = COURT_SPECS.HALF_DOUBLES;
+    const sl = COURT_SPECS.SERVICE_LINE;
+
+    addLine(COURT_SPECS.DOUBLES_WIDTH + lw, lw * 1.3, 0, hl);
+    addLine(COURT_SPECS.DOUBLES_WIDTH + lw, lw * 1.3, 0, -hl);
+    addLine(lw, COURT_SPECS.LENGTH, -hd, 0);
+    addLine(lw, COURT_SPECS.LENGTH, hd, 0);
+    addLine(lw, COURT_SPECS.LENGTH, -hs, 0);
+    addLine(lw, COURT_SPECS.LENGTH, hs, 0);
+    addLine(COURT_SPECS.SINGLES_WIDTH, lw, 0, sl);
+    addLine(COURT_SPECS.SINGLES_WIDTH, lw, 0, -sl);
+    addLine(lw, sl * 2, 0, 0);
+    addLine(lw, 0.35, 0, hl - 0.175);
+    addLine(lw, 0.35, 0, -hl + 0.175);
+
+    /* ======================================================================
+       4. 네트
+       ====================================================================== */
+    const netGroup = new THREE.Group();
+    const netWidth = COURT_SPECS.DOUBLES_WIDTH + 1.4;
+
+    const netCanvas = document.createElement('canvas');
+    netCanvas.width = 256;
+    netCanvas.height = 64;
+    const nctx = netCanvas.getContext('2d');
+    nctx.clearRect(0, 0, 256, 64);
+    nctx.strokeStyle = 'rgba(226, 234, 244, 0.9)';
+    nctx.lineWidth = 2;
+    for (let x = 0; x < 256; x += 8) {
+        nctx.beginPath(); nctx.moveTo(x, 0); nctx.lineTo(x, 64); nctx.stroke();
+    }
+    for (let y = 0; y < 64; y += 8) {
+        nctx.beginPath(); nctx.moveTo(0, y); nctx.lineTo(256, y); nctx.stroke();
+    }
+    const netTex = new THREE.CanvasTexture(netCanvas);
+    netTex.wrapS = THREE.RepeatWrapping;
+    netTex.wrapT = THREE.RepeatWrapping;
+    netTex.repeat.set(16, 2);
+
+    const netGeo = new THREE.PlaneGeometry(netWidth, COURT_SPECS.NET_HEIGHT_CENTER);
+    const netMaterial = new THREE.MeshStandardMaterial({
+        map: netTex, transparent: true, side: THREE.DoubleSide, alphaTest: 0.1
+    });
+    netMesh = new THREE.Mesh(netGeo, netMaterial);
+    netMesh.position.y = COURT_SPECS.NET_HEIGHT_CENTER / 2;
+    netMesh.castShadow = true;
+    netGroup.add(netMesh);
+
+    const tapeGeo = new THREE.BoxGeometry(netWidth, 0.08, 0.06);
+    const tapeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
+    const tapeMesh = new THREE.Mesh(tapeGeo, tapeMat);
+    tapeMesh.position.y = COURT_SPECS.NET_HEIGHT_CENTER;
+    tapeMesh.castShadow = true;
+    netGroup.add(tapeMesh);
+
+    const strapMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.06, COURT_SPECS.NET_HEIGHT_CENTER, 0.07), tapeMat);
+    strapMesh.position.y = COURT_SPECS.NET_HEIGHT_CENTER / 2;
+    netGroup.add(strapMesh);
+
+    const postGeo = new THREE.CylinderGeometry(0.07, 0.085, COURT_SPECS.NET_HEIGHT_POST, 14);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x18222f, metalness: 0.65, roughness: 0.3 });
+    [-netWidth / 2, netWidth / 2].forEach(px => {
+        const post = new THREE.Mesh(postGeo, postMat);
+        post.position.set(px, COURT_SPECS.NET_HEIGHT_POST / 2, 0);
+        post.castShadow = true;
+        netGroup.add(post);
+    });
+    scene.add(netGroup);
+
+    /* ======================================================================
+       5. 관중석 — 계단형 스탠드 4면
+       ====================================================================== */
+    const ROWS = 12;
+    const RDEPTH = 0.95;
+    const RRISE = 0.54;
+    const FRONT_X = 12.2;
+    const FRONT_Z = 19.4;
+    const SIDE_LEN = 40.0;
+    const END_LEN = 25.6;
+    const SEAT_PITCH = 0.58;
+
+    /* 계단 단면을 압출해 스탠드 한 면을 통짜로 만든다 */
+    function makeRakeMesh(length) {
+        const shape = new THREE.Shape();
+        shape.moveTo(0, 0);
+        for (let r = 0; r < ROWS; r++) {
+            shape.lineTo(r * RDEPTH, (r + 1) * RRISE);
+            shape.lineTo((r + 1) * RDEPTH, (r + 1) * RRISE);
+        }
+        shape.lineTo(ROWS * RDEPTH, 0);
+        shape.closePath();
+        const geo = new THREE.ExtrudeGeometry(shape, { depth: length, bevelEnabled: false, curveSegments: 1 });
+        geo.translate(0, 0, -length / 2);
+        const mat = new THREE.MeshStandardMaterial({ color: 0x1b2740, roughness: 0.94 });
+        const m = new THREE.Mesh(geo, mat);
+        m.receiveShadow = true;
+        return m;
+    }
+
+    /* 네 면의 배치 : [회전Y, 위치, 길이] */
+    const STANDS = [
+        { rot: 0, pos: new THREE.Vector3(FRONT_X, 0, 0), len: SIDE_LEN },
+        { rot: Math.PI, pos: new THREE.Vector3(-FRONT_X, 0, 0), len: SIDE_LEN },
+        { rot: Math.PI / 2, pos: new THREE.Vector3(0, 0, -FRONT_Z), len: END_LEN },
+        { rot: -Math.PI / 2, pos: new THREE.Vector3(0, 0, FRONT_Z), len: END_LEN }
+    ];
+
+    const seatXforms = [];
+    const crowdXforms = [];
+    const dummy = new THREE.Object3D();
+    const standXf = new THREE.Object3D();
+
+    const BLOCK_A = new THREE.Color(0x1f4e79);
+    const BLOCK_B = new THREE.Color(0x2b6ca3);
+    const SKIN_POOL = [0xf3cfa6, 0xe9b98c, 0xd59a6c, 0xb87a4e, 0x8a5636, 0x6d4028];
+    /* 야간 경기 관중 — 어두운 중성색 위주에 밝은 색을 드물게 섞는다 */
+    const SHIRT_POOL = [
+        0x2b3345, 0x2b3345, 0x1f2735, 0x1f2735, 0x3c4356, 0x4a5243,
+        0x5a4a3c, 0xcfc9bc, 0xcfc9bc, 0x8d9099, 0x6b7280, 0x7a3a3a,
+        0x34566b, 0x8a6a4a, 0xa64c3c, 0x3f7a5f
+    ];
+
+    STANDS.forEach(function (st) {
+        const rake = makeRakeMesh(st.len);
+        rake.position.copy(st.pos);
+        rake.rotation.y = st.rot;
+        scene.add(rake);
+
+        standXf.position.copy(st.pos);
+        standXf.rotation.set(0, st.rot, 0);
+        standXf.updateMatrix();
+
+        /* 앞쪽 광고 펜스 */
+        const fence = new THREE.Mesh(
+            new THREE.BoxGeometry(0.28, 1.05, st.len),
+            new THREE.MeshStandardMaterial({ color: 0x0b2a4a, roughness: 0.6, metalness: 0.15 })
+        );
+        fence.position.set(-0.18, 0.52, 0);
+        fence.applyMatrix4(standXf.matrix);
+        fence.receiveShadow = true;
+        scene.add(fence);
+
+        const band = new THREE.Mesh(
+            new THREE.BoxGeometry(0.06, 0.34, st.len * 0.985),
+            new THREE.MeshStandardMaterial({
+                color: 0x7dd3fc, emissive: 0x1d4ed8, emissiveIntensity: 0.45, roughness: 0.4
+            })
+        );
+        band.position.set(-0.33, 0.66, 0);
+        band.applyMatrix4(standXf.matrix);
+        scene.add(band);
+
+        /* 맨 윗줄 난간 */
+        const rail = new THREE.Mesh(
+            new THREE.BoxGeometry(0.1, 0.9, st.len),
+            new THREE.MeshStandardMaterial({ color: 0x24344f, roughness: 0.8 })
+        );
+        rail.position.set(ROWS * RDEPTH - 0.1, ROWS * RRISE + 0.45, 0);
+        rail.applyMatrix4(standXf.matrix);
+        scene.add(rail);
+
+        /* 좌석과 관중 자리 계산 */
+        const seatsPerRow = Math.floor((st.len - 1.6) / SEAT_PITCH);
+        const z0 = -((seatsPerRow - 1) * SEAT_PITCH) / 2;
+
+        for (let r = 0; r < ROWS; r++) {
+            const py = (r + 1) * RRISE;
+            const px = r * RDEPTH + RDEPTH * 0.52;
+            for (let s = 0; s < seatsPerRow; s++) {
+                const pz = z0 + s * SEAT_PITCH;
+
+                /* 통로 두 군데는 비운다 */
+                const frac = s / (seatsPerRow - 1);
+                if (Math.abs(frac - 0.33) < 0.016 || Math.abs(frac - 0.67) < 0.016) continue;
+
+                const world = new THREE.Vector3(px, py, pz).applyMatrix4(standXf.matrix);
+                const block = (Math.floor(s / 9) + Math.floor(r / 4)) % 2;
+                seatXforms.push({ p: world, rot: st.rot, block: block });
+
+                if (Math.random() < 0.74) {
+                    crowdXforms.push({
+                        p: world, rot: st.rot + (Math.random() - 0.5) * 0.5,
+                        shirtIdx: (Math.random() * SHIRT_POOL.length) | 0,
+                        skinIdx: (Math.random() * SKIN_POOL.length) | 0,
+                        scale: 0.9 + Math.random() * 0.22,
+                        phase: Math.random() * Math.PI * 2,
+                        speed: 1.1 + Math.random() * 1.3
+                    });
+                }
+            }
+        }
+    });
+
+    /* 좌석 — 블록 두 색으로 나눠 인스턴스 메시 2개 */
+    const seatGeo = new THREE.BoxGeometry(0.4, 0.34, 0.46);
+    seatGeo.translate(0, 0.17, 0);
+    [BLOCK_A, BLOCK_B].forEach(function (col, gi) {
+        const list = seatXforms.filter(function (s) { return s.block === gi; });
+        if (!list.length) return;
+        const im = new THREE.InstancedMesh(
+            seatGeo, new THREE.MeshLambertMaterial({ color: col }), list.length);
+        list.forEach(function (s, i) {
+            dummy.position.copy(s.p);
+            dummy.rotation.set(0, s.rot, 0);
+            dummy.scale.set(1, 1, 1);
+            dummy.updateMatrix();
+            im.setMatrixAt(i, dummy.matrix);
+        });
+        im.instanceMatrix.needsUpdate = true;
+        scene.add(im);
+    });
+
+    /* 관중 — 셔츠 색 / 피부색별로 인스턴스 메시를 나눈다 */
+    const bodyGeo = new THREE.CylinderGeometry(0.2, 0.212, 0.52, 7);
+    bodyGeo.translate(0, 0.26, 0);
+    const headGeo = new THREE.SphereGeometry(0.118, 8, 7);
+    const crowdGroups = [];
+
+    function buildCrowdGroup(pool, geo, pickIdx, yOffset) {
+        pool.forEach(function (hex, ci) {
+            const list = crowdXforms.filter(function (c) { return pickIdx(c) === ci; });
+            if (!list.length) return;
+            const im = new THREE.InstancedMesh(
+                geo, new THREE.MeshLambertMaterial({ color: hex }), list.length);
+            const baseY = new Float32Array(list.length);
+            const phase = new Float32Array(list.length);
+            const speed = new Float32Array(list.length);
+            list.forEach(function (c, i) {
+                const y = c.p.y + 0.30 + yOffset * c.scale;
+                baseY[i] = y;
+                phase[i] = c.phase;
+                speed[i] = c.speed;
+                dummy.position.set(c.p.x, y, c.p.z);
+                dummy.rotation.set(0, c.rot, 0);
+                dummy.scale.set(c.scale, c.scale, c.scale);
+                dummy.updateMatrix();
+                im.setMatrixAt(i, dummy.matrix);
+            });
+            im.instanceMatrix.needsUpdate = true;
+            scene.add(im);
+            crowdGroups.push({ mesh: im, baseY: baseY, phase: phase, speed: speed, n: list.length });
+        });
+    }
+    buildCrowdGroup(SHIRT_POOL, bodyGeo, function (c) { return c.shirtIdx; }, 0);
+    buildCrowdGroup(SKIN_POOL, headGeo, function (c) { return c.skinIdx; }, 0.62);
+
+    crowdState = { groups: crowdGroups, total: crowdXforms.length, cheer: 0, t: 0, frame: 0 };
+
+    /* ======================================================================
+       6. 지붕 캐노피와 코너 기둥
+       ====================================================================== */
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x101c30, roughness: 0.9, side: THREE.DoubleSide });
+    const roofY = ROWS * RRISE + 4.6;
+    STANDS.forEach(function (st) {
+        standXf.position.copy(st.pos);
+        standXf.rotation.set(0, st.rot, 0);
+        standXf.updateMatrix();
+
+        const canopy = new THREE.Mesh(new THREE.BoxGeometry(ROWS * RDEPTH + 1.6, 0.26, st.len), roofMat);
+        canopy.position.set(ROWS * RDEPTH / 2 + 0.4, roofY, 0);
+        canopy.applyMatrix4(standXf.matrix);
+        scene.add(canopy);
+
+        const pillarMat = new THREE.MeshStandardMaterial({ color: 0x22304a, roughness: 0.8, metalness: 0.2 });
+        for (let k = -1; k <= 1; k++) {
+            const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, roofY, 8), pillarMat);
+            pil.position.set(ROWS * RDEPTH + 0.6, roofY / 2, k * st.len * 0.34);
+            pil.applyMatrix4(standXf.matrix);
+            scene.add(pil);
+        }
+    });
+
+    /* ======================================================================
+       7. 조명탑
+       ====================================================================== */
+    const towerMat = new THREE.MeshStandardMaterial({ color: 0x2a3a55, roughness: 0.7, metalness: 0.3 });
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xfffbe6 });
+    [[-17.5, -23], [17.5, -23], [-17.5, 23], [17.5, 23]].forEach(([lx, lz]) => {
+        const tower = new THREE.Group();
+        for (let k = 0; k < 4; k++) {
+            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 21, 6), towerMat);
+            leg.position.set((k % 2 ? 0.7 : -0.7), 10.5, (k < 2 ? 0.7 : -0.7));
+            tower.add(leg);
+        }
+        for (let h = 2; h < 21; h += 2.6) {
+            const brace = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 1.7), towerMat);
+            brace.position.y = h;
+            tower.add(brace);
+        }
+        const rig = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.5, 1.1), towerMat);
+        rig.position.y = 21.6;
+        tower.add(rig);
+        for (let c = 0; c < 8; c++) {
+            const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.22), lampMat);
+            lamp.position.set(-1.75 + (c % 4) * 1.17, 21.6 + (c < 4 ? 0.52 : -0.02), 0.6);
+            tower.add(lamp);
+        }
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: makeGlowTexture(), color: 0xfff3c4, transparent: true, opacity: 0.5,
+            depthWrite: false, fog: false
+        }));
+        glow.scale.set(13, 9, 1);
+        glow.position.set(0, 21.8, 0.9);
+        tower.add(glow);
+
+        tower.position.set(lx, 0, lz);
+        tower.lookAt(0, 12, 0);
+        scene.add(tower);
+    });
+
+    /* ======================================================================
+       8. 전광판 (실시간 점수 표시)
+       ====================================================================== */
+    scoreboardCanvas = document.createElement('canvas');
+    scoreboardCanvas.width = 512;
+    scoreboardCanvas.height = 256;
+    scoreboardTex = new THREE.CanvasTexture(scoreboardCanvas);
+    drawScoreboardTexture();
+
+    const boardGroup = new THREE.Group();
+    const frame = new THREE.Mesh(
+        new THREE.BoxGeometry(13.4, 7.0, 0.5),
+        new THREE.MeshStandardMaterial({ color: 0x0a1424, roughness: 0.8 })
+    );
+    boardGroup.add(frame);
+    const screen = new THREE.Mesh(
+        new THREE.PlaneGeometry(12.4, 6.1),
+        new THREE.MeshBasicMaterial({ map: scoreboardTex })
+    );
+    screen.position.z = 0.27;
+    boardGroup.add(screen);
+    [-6.6, 6.6].forEach(function (sx) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.55, 11.5, 0.55),
+            new THREE.MeshStandardMaterial({ color: 0x1b2740, roughness: 0.85 }));
+        leg.position.set(sx, -9.2, 0);
+        boardGroup.add(leg);
+    });
+    boardGroup.position.set(0, 15.0, -FRONT_Z - 12.0);
+    scene.add(boardGroup);
+
+    /* ======================================================================
+       9. 심판석 · 볼키즈 · 벤치
+       ====================================================================== */
+    (function umpire() {
+        const g = new THREE.Group();
+        const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75, metalness: 0.2 });
+        for (let k = 0; k < 4; k++) {
+            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.4, 6), frameMat);
+            leg.position.set((k % 2 ? 0.42 : -0.42), 1.2, (k < 2 ? 0.34 : -0.34));
+            g.add(leg);
+        }
+        const platform = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.12, 0.9), frameMat);
+        platform.position.y = 2.42;
+        g.add(platform);
+        const back = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.95, 0.1), frameMat);
+        back.position.set(0, 2.95, -0.4);
+        g.add(back);
+
+        const uBody = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.62, 10),
+            new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.6 }));
+        uBody.position.set(0, 2.82, 0);
+        g.add(uBody);
+        const uHead = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10),
+            new THREE.MeshStandardMaterial({ color: 0xe9b98c, roughness: 0.6 }));
+        uHead.position.set(0, 3.26, 0);
+        g.add(uHead);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.155, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+            new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 }));
+        cap.position.set(0, 3.3, 0);
+        g.add(cap);
+
+        g.position.set(7.9, 0, 0);
+        g.rotation.y = -Math.PI / 2;
+        g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+        scene.add(g);
+    })();
+
+    (function benches() {
+        const bMat = new THREE.MeshStandardMaterial({ color: 0x14314f, roughness: 0.8 });
+        [[-8.6, 2.6], [-8.6, -2.6]].forEach(function (p) {
+            const seat = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.14, 2.0), bMat);
+            seat.position.set(p[0], 0.46, p[1]);
+            scene.add(seat);
+            const bk = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.7, 2.0), bMat);
+            bk.position.set(p[0] - 0.3, 0.8, p[1]);
+            scene.add(bk);
+            [-0.8, 0.8].forEach(function (o) {
+                const lg = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.46, 0.12), bMat);
+                lg.position.set(p[0], 0.23, p[1] + o);
+                scene.add(lg);
+            });
+        });
+    })();
+
+    (function ballKids() {
+        [[-4.6, 17.2, 0], [4.6, 17.2, 0], [-4.6, -17.2, Math.PI], [4.6, -17.2, Math.PI]].forEach(function (p) {
+            const g = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 0.5, 8),
+                new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.7 }));
+            body.position.y = 0.42;
+            g.add(body);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8),
+                new THREE.MeshStandardMaterial({ color: 0xd59a6c, roughness: 0.6 }));
+            head.position.y = 0.8;
+            g.add(head);
+            g.position.set(p[0], 0, p[1]);
+            g.rotation.y = p[2];
+            g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+            scene.add(g);
+        });
+    })();
+}
+
+/* 조명 글로우용 공용 텍스처 */
+let _glowTex = null;
+function makeGlowTexture() {
+    if (_glowTex) return _glowTex;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const g = cv.getContext('2d');
+    const rg = g.createRadialGradient(64, 64, 2, 64, 64, 64);
+    rg.addColorStop(0, 'rgba(255,255,255,1)');
+    rg.addColorStop(0.25, 'rgba(255,243,196,0.55)');
+    rg.addColorStop(1, 'rgba(255,243,196,0)');
+    g.fillStyle = rg;
+    g.fillRect(0, 0, 128, 128);
+    _glowTex = new THREE.CanvasTexture(cv);
+    return _glowTex;
+}
+
+/* 전광판 캔버스 갱신 */
+function drawScoreboardTexture() {
+    if (!scoreboardCanvas) return;
+    const c = scoreboardCanvas.getContext('2d');
+    const W = scoreboardCanvas.width, H = scoreboardCanvas.height;
+
+    c.fillStyle = '#060c16';
+    c.fillRect(0, 0, W, H);
+    c.strokeStyle = 'rgba(125,211,252,0.35)';
+    c.lineWidth = 3;
+    c.strokeRect(8, 8, W - 16, H - 16);
+
+    const p1 = gameState.score.p1, p2 = gameState.score.p2;
+    const n1 = (document.getElementById('p1-name') || {}).textContent || 'PLAYER 1';
+    const n2 = (document.getElementById('p2-name') || {}).textContent || 'PLAYER 2';
+
+    c.fillStyle = '#fbbf24';
+    c.font = '700 22px Oswald, sans-serif';
+    c.textAlign = 'center';
+    c.fillText('TENNIS CHAMPIONSHIP', W / 2, 44);
+
+    c.font = '700 20px "Noto Sans KR", sans-serif';
+    c.textAlign = 'left';
+    c.fillStyle = '#7dd3fc';
+    c.fillText(n1.slice(0, 18), 36, 108);
+    c.fillStyle = '#fda4af';
+    c.fillText(n2.slice(0, 18), 36, 168);
+
+    c.textAlign = 'center';
+    c.font = '700 17px Oswald, sans-serif';
+    c.fillStyle = '#64748b';
+    c.fillText('GAMES', 352, 74);
+    c.fillText('POINTS', 444, 74);
+
+    c.font = '700 40px Oswald, sans-serif';
+    c.fillStyle = '#e2e8f0';
+    c.fillText(String(p1.games), 352, 112);
+    c.fillText(String(p2.games), 352, 172);
+
+    c.fillStyle = '#fbbf24';
+    c.fillText(formatTennisPoints(p1.points, p2.points), 444, 112);
+    c.fillText(formatTennisPoints(p2.points, p1.points), 444, 172);
+
+    c.fillStyle = gameState.serverTeam === 1 ? '#fbbf24' : '#1e293b';
+    c.beginPath(); c.arc(22, 101, 7, 0, Math.PI * 2); c.fill();
+    c.fillStyle = gameState.serverTeam === 2 ? '#fbbf24' : '#1e293b';
+    c.beginPath(); c.arc(22, 161, 7, 0, Math.PI * 2); c.fill();
+
+    c.fillStyle = '#334155';
+    c.fillRect(28, 196, W - 56, 2);
+    c.font = '600 16px "Noto Sans KR", sans-serif';
+    c.fillStyle = '#94a3b8';
+    c.textAlign = 'center';
+    c.fillText('SCM -  Ph.D KIM', W / 2, 226);
+
+    if (scoreboardTex) scoreboardTex.needsUpdate = true;
+}
+
+/* 관중 애니메이션 — 잔잔한 들썩임, 득점 시 환호 */
+function updateCrowd(dt) {
+    if (!crowdState) return;
+    crowdState.t += dt;
+    crowdState.cheer = Math.max(0, crowdState.cheer - dt * 0.9);
+
+    crowdState.frame++;
+    if (crowdState.frame % 3 !== 0) return;
+
+    const t = crowdState.t;
+    const cheer = crowdState.cheer;
+    /* 평소엔 잔잔한 들썩임, 환호 때는 자리에서 뛰어오른다 (가라앉지는 않는다) */
+    for (let gi = 0; gi < crowdState.groups.length; gi++) {
+        const grp = crowdState.groups[gi];
+        const arr = grp.mesh.instanceMatrix.array;
+        for (let i = 0; i < grp.n; i++) {
+            const sway = Math.sin(t * grp.speed[i] + grp.phase[i]);
+            let off = sway * 0.022;
+            if (cheer > 0.02) {
+                const jump = Math.sin(t * (grp.speed[i] * 2.6 + 4.0) + grp.phase[i]);
+                off += Math.max(0, jump) * cheer * 0.34;
+            }
+            arr[i * 16 + 13] = grp.baseY[i] + off;
+        }
+        grp.mesh.instanceMatrix.needsUpdate = true;
+    }
+}
+
+function cheerCrowd(amount) {
+    if (crowdState) crowdState.cheer = Math.min(1.25, crowdState.cheer + (amount || 1.0));
+}
+
+
+/* 선수 얼굴 텍스처 — 눈 · 눈썹 · 입을 그려 머리 앞면에 붙인다 */
+const _faceTexCache = {};
+function makeFaceTexture(variant) {
+    if (_faceTexCache[variant]) return _faceTexCache[variant];
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, 128, 128);
+
+    const EX = [40, 88], EY = 56;
+    g.fillStyle = '#fffdf7';
+    EX.forEach(function (x) {
+        g.beginPath(); g.ellipse(x, EY, 13, 9.5, 0, 0, 6.2832); g.fill();
+    });
+    const irisCols = ['#2f4f3a', '#3b2a1c', '#1f3f66', '#4a2d1a'];
+    g.fillStyle = irisCols[variant % irisCols.length];
+    EX.forEach(function (x) { g.beginPath(); g.arc(x, EY + 1, 6.2, 0, 6.2832); g.fill(); });
+    g.fillStyle = '#121820';
+    EX.forEach(function (x) { g.beginPath(); g.arc(x, EY + 1, 3.3, 0, 6.2832); g.fill(); });
+    g.fillStyle = '#ffffff';
+    EX.forEach(function (x) { g.beginPath(); g.arc(x - 2.4, EY - 2.4, 1.9, 0, 6.2832); g.fill(); });
+
+    g.strokeStyle = 'rgba(60,42,26,0.9)';
+    g.lineWidth = 3; g.lineCap = 'round';
+    EX.forEach(function (x) { g.beginPath(); g.ellipse(x, EY, 13, 9.5, 0, 3.32, 6.1); g.stroke(); });
+
+    g.strokeStyle = '#2b2118'; g.lineWidth = 5.5;
+    for (let i = 0; i < 2; i++) {
+        const s = i === 0 ? 1 : -1;
+        g.beginPath();
+        g.moveTo(EX[i] - 13 * s, EY - 19);
+        g.quadraticCurveTo(EX[i], EY - 25 - (variant % 2) * 2, EX[i] + 13 * s, EY - 21);
+        g.stroke();
+    }
+
+    g.strokeStyle = 'rgba(170,115,80,0.6)'; g.lineWidth = 3.4;
+    g.beginPath(); g.moveTo(61, 72); g.lineTo(64, 83); g.lineTo(70, 85); g.stroke();
+
+    g.strokeStyle = '#95544a'; g.lineWidth = 4.4;
+    g.beginPath();
+    if (variant % 3 === 0) { g.moveTo(52, 100); g.lineTo(78, 100); }
+    else { g.moveTo(52, 98); g.quadraticCurveTo(64, 107, 78, 98); }
+    g.stroke();
+
+    const t = new THREE.CanvasTexture(cv);
+    t.anisotropy = 4;
+    _faceTexCache[variant] = t;
+    return t;
+}
+
+/* 라켓 스트링 텍스처 */
+let _stringTex = null;
+function makeStringTexture() {
+    if (_stringTex) return _stringTex;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, 128, 128);
+    g.strokeStyle = 'rgba(248,250,252,0.85)';
+    g.lineWidth = 2.2;
+    for (let i = 8; i < 128; i += 9) {
+        g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.stroke();
+        g.beginPath(); g.moveTo(0, i); g.lineTo(128, i); g.stroke();
+    }
+    _stringTex = new THREE.CanvasTexture(cv);
+    return _stringTex;
+}
+
+function buildRacket(accentHex) {
+    const g = new THREE.Group();
+
+    const gripMat = new THREE.MeshStandardMaterial({ color: 0x15161c, roughness: 0.92 });
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.2, 10), gripMat);
+    grip.position.y = 0.1;
+    g.add(grip);
+    for (let i = 0; i < 4; i++) {
+        const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.029, 0.005, 6, 12),
+            new THREE.MeshStandardMaterial({ color: 0x2a2d36, roughness: 0.85 }));
+        wrap.rotation.x = Math.PI / 2;
+        wrap.position.y = 0.04 + i * 0.045;
+        g.add(wrap);
+    }
+
+    const frameMat = new THREE.MeshStandardMaterial({
+        color: accentHex, metalness: 0.55, roughness: 0.28,
+        emissive: accentHex, emissiveIntensity: 0.12
+    });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.022, 0.11, 8), frameMat);
+    shaft.position.y = 0.255;
+    g.add(shaft);
+
+    [-1, 1].forEach(function (s) {
+        const throat = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.13, 6), frameMat);
+        throat.position.set(s * 0.045, 0.35, 0);
+        throat.rotation.z = -s * 0.42;
+        g.add(throat);
+    });
+
+    const head = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.016, 10, 28), frameMat);
+    head.scale.set(0.86, 1.18, 1);
+    head.position.y = 0.55;
+    head.castShadow = true;
+    g.add(head);
+
+    const strings = new THREE.Mesh(
+        new THREE.CircleGeometry(0.138, 20),
+        new THREE.MeshBasicMaterial({
+            map: makeStringTexture(), transparent: true,
+            side: THREE.DoubleSide, depthWrite: false, opacity: 0.9
+        })
+    );
+    strings.scale.set(0.86, 1.18, 1);
+    strings.position.y = 0.55;
+    g.add(strings);
+
+    return g;
+}
+
+function createPlayerEntity(cfg) {
+    const group = new THREE.Group();
+
+    const SKINS = [0xf2cba6, 0xe8b489, 0xd1986a, 0xb0784f, 0x8a5636];
+    const HAIRS = [0x1b1410, 0x2d2018, 0x4a2f16, 0x6b4a22, 0x141414];
+    const skinHex = SKINS[(cfg.slot * 2 + cfg.team) % SKINS.length];
+    const hairHex = HAIRS[(cfg.slot * 3 + 1) % HAIRS.length];
+
+    const skinMat = new THREE.MeshStandardMaterial({ color: skinHex, roughness: 0.62 });
+    const shirtMat = new THREE.MeshStandardMaterial({ color: cfg.shirt, roughness: 0.68 });
+    const shirtDark = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(cfg.shirt).multiplyScalar(0.68), roughness: 0.7
+    });
+    const shortsMat = new THREE.MeshStandardMaterial({ color: cfg.shorts, roughness: 0.74 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.92 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+    const soleMat = new THREE.MeshStandardMaterial({ color: cfg.shirt, roughness: 0.6 });
+    const sockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
+
+    /* ---------- 다리 (고관절 → 무릎 → 발) ---------- */
+    function makeLeg(side) {
+        const hip = new THREE.Group();
+        hip.position.set(side * 0.135, 0.95, 0);
+
+        const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.082, 0.44, 12), skinMat);
+        thigh.position.y = -0.22;
+        thigh.castShadow = true;
+        hip.add(thigh);
+
+        const knee = new THREE.Group();
+        knee.position.y = -0.44;
+        hip.add(knee);
+
+        const kneeBall = new THREE.Mesh(new THREE.SphereGeometry(0.078, 10, 8), skinMat);
+        knee.add(kneeBall);
+
+        const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.056, 0.42, 12), skinMat);
+        shin.position.y = -0.21;
+        shin.castShadow = true;
+        knee.add(shin);
+
+        const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.058, 0.13, 12), sockMat);
+        sock.position.y = -0.4;
+        knee.add(sock);
+
+        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.085, 0.27), shoeMat);
+        shoe.position.set(0, -0.485, 0.045);
+        shoe.castShadow = true;
+        knee.add(shoe);
+
+        const sole = new THREE.Mesh(new THREE.BoxGeometry(0.136, 0.03, 0.28), soleMat);
+        sole.position.set(0, -0.525, 0.045);
+        knee.add(sole);
+
+        group.add(hip);
+        return { hip: hip, knee: knee };
+    }
+    const legL = makeLeg(-1);
+    const legR = makeLeg(1);
+
+    /* ---------- 몸통 ---------- */
+    const torsoPivot = new THREE.Group();
+    torsoPivot.position.y = 0.95;
+    group.add(torsoPivot);
+
+    const shorts = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.215, 0.3, 16), shortsMat);
+    shorts.position.y = 0.06;
+    shorts.scale.z = 0.82;
+    shorts.castShadow = true;
+    torsoPivot.add(shorts);
+
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.185, 0.46, 18), shirtMat);
+    torso.position.y = 0.42;
+    torso.scale.z = 0.76;
+    torso.castShadow = true;
+    torsoPivot.add(torso);
+
+    const chestBand = new THREE.Mesh(new THREE.CylinderGeometry(0.202, 0.202, 0.07, 18), shirtDark);
+    chestBand.position.y = 0.23;
+    chestBand.scale.z = 0.78;
+    torsoPivot.add(chestBand);
+
+    const shoulders = new THREE.Mesh(
+        new THREE.SphereGeometry(0.212, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), shirtMat);
+    shoulders.position.y = 0.6;
+    shoulders.scale.set(1.18, 0.6, 0.86);
+    shoulders.castShadow = true;
+    torsoPivot.add(shoulders);
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.108, 0.05, 14), shirtDark);
+    collar.position.y = 0.665;
+    torsoPivot.add(collar);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.07, 0.11, 12), skinMat);
+    neck.position.y = 0.7;
+    torsoPivot.add(neck);
+
+    /* 등번호 */
+    (function number() {
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = 64;
+        const g = cv.getContext('2d');
+        g.clearRect(0, 0, 64, 64);
+        g.fillStyle = 'rgba(255,255,255,0.92)';
+        g.font = '900 44px Oswald, sans-serif';
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(String(cfg.slot + 1), 32, 34);
+        const t = new THREE.CanvasTexture(cv);
+        const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.17),
+            new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+        plate.position.set(0, 0.45, -0.152);
+        plate.rotation.y = Math.PI;
+        torsoPivot.add(plate);
+    })();
+
+    /* ---------- 머리 ---------- */
+    const headPivot = new THREE.Group();
+    headPivot.position.y = 0.79;
+    torsoPivot.add(headPivot);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.128, 20, 16), skinMat);
+    head.scale.set(1, 1.13, 0.96);
+    head.castShadow = true;
+    headPivot.add(head);
+
+    const faceVariant = (cfg.slot + cfg.team) % 4;
+    const face = new THREE.Mesh(
+        new THREE.SphereGeometry(0.1305, 18, 14, Math.PI / 2 - 0.68, 1.36, 0.95, 1.0),
+        new THREE.MeshStandardMaterial({
+            map: makeFaceTexture(faceVariant), transparent: true,
+            roughness: 0.6, depthWrite: false
+        })
+    );
+    face.scale.set(1, 1.13, 0.96);
+    face.renderOrder = 2;
+    headPivot.add(face);
+
+    [-1, 1].forEach(function (s) {
+        const ear = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 7), skinMat);
+        ear.position.set(s * 0.123, -0.004, -0.008);
+        ear.scale.set(0.5, 1.05, 0.8);
+        headPivot.add(ear);
+    });
+
+    const hairStyle = cfg.slot % 3;
+    /* 정수리 캡 — 얼굴 패치를 덮지 않도록 적도까지만 */
+    const hairCap = new THREE.Mesh(
+        new THREE.SphereGeometry(0.1345, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.33), hairMat);
+    hairCap.position.y = 0.004;
+    hairCap.scale.set(1.02, 1.13, 1.0);
+    hairCap.rotation.x = -0.06;
+    hairCap.castShadow = true;
+    headPivot.add(hairCap);
+
+    /* 뒤통수 — 뒷면 반구만 덮어 목덜미까지 내린다 */
+    const hairBack = new THREE.Mesh(
+        new THREE.SphereGeometry(0.1345, 20, 12, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9,
+            Math.PI * 0.29, Math.PI * (hairStyle === 1 ? 0.3 : 0.42)), hairMat);
+    hairBack.position.y = 0.004;
+    hairBack.scale.set(1.02, 1.13, 1.0);
+    headPivot.add(hairBack);
+
+    if (hairStyle === 1) {
+        const bun = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), hairMat);
+        bun.position.set(0, -0.016, -0.128);
+        headPivot.add(bun);
+    }
+
+    /* 헤드밴드 또는 캡 */
+    if (cfg.slot % 2 === 0) {
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.1385, 0.1425, 0.036, 20),
+            new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }));
+        band.position.y = 0.083;
+        band.scale.set(1, 1, 0.97);
+        band.castShadow = true;
+        headPivot.add(band);
+    } else {
+        const capMat = new THREE.MeshStandardMaterial({ color: cfg.shirt, roughness: 0.7 });
+        const cap = new THREE.Mesh(
+            new THREE.SphereGeometry(0.1425, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.35), capMat);
+        cap.position.y = 0.004;
+        cap.scale.set(1.0, 1.1, 1.0);
+        cap.castShadow = true;
+        headPivot.add(cap);
+        const brim = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.128, 0.128, 0.016, 18, 1, false, -0.95, 1.9), capMat);
+        brim.position.set(0, 0.076, 0.028);
+        brim.scale.set(1, 1, 1.75);
+        brim.rotation.x = 0.12;
+        brim.castShadow = true;
+        headPivot.add(brim);
+    }
+
+    /* ---------- 팔 ---------- */
+    function makeArm(side) {
+        const sh = new THREE.Group();
+        sh.position.set(side * 0.2, 0.555, 0);
+        torsoPivot.add(sh);
+
+        const delt = new THREE.Mesh(new THREE.SphereGeometry(0.093, 12, 10), shirtMat);
+        delt.position.y = -0.012;
+        delt.scale.set(1, 1.08, 1);
+        delt.castShadow = true;
+        sh.add(delt);
+
+        const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.086, 0.07, 0.16, 12), shirtMat);
+        sleeve.position.y = -0.088;
+        sleeve.castShadow = true;
+        sh.add(sleeve);
+
+        const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.2, 10), skinMat);
+        upper.position.y = -0.24;
+        upper.castShadow = true;
+        sh.add(upper);
+
+        const el = new THREE.Group();
+        el.position.y = -0.34;
+        sh.add(el);
+
+        const elbowBall = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), skinMat);
+        el.add(elbowBall);
+
+        const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.042, 0.26, 10), skinMat);
+        fore.position.y = -0.13;
+        fore.castShadow = true;
+        el.add(fore);
+
+        const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.05, 10),
+            new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }));
+        wrist.position.y = -0.265;
+        el.add(wrist);
+
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), skinMat);
+        hand.position.y = -0.315;
+        hand.scale.set(0.9, 1.1, 0.7);
+        el.add(hand);
+
+        return { shoulder: sh, elbow: el };
+    }
+    const armR = makeArm(1);
+    const armL = makeArm(-1);
+
+    const racket = buildRacket(cfg.shirt);
+    racket.position.set(0.015, -0.33, 0.02);
+    racket.rotation.set(1.78, 0, -0.16);
+    armR.elbow.add(racket);
+
+    /* ---------- 바닥 표시 링 ---------- */
+    const baseRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.4, 0.52, 28),
+        new THREE.MeshBasicMaterial({
+            color: cfg.shirt, side: THREE.DoubleSide, transparent: true, opacity: 0.6
+        })
+    );
+    baseRing.rotation.x = -Math.PI / 2;
+    baseRing.position.y = 0.015;
+    group.add(baseRing);
+
+    const glowRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.55, 0.62, 28),
+        new THREE.MeshBasicMaterial({
+            color: cfg.shirt, side: THREE.DoubleSide, transparent: true, opacity: 0.22
+        })
+    );
+    glowRing.rotation.x = -Math.PI / 2;
+    glowRing.position.y = 0.012;
+    group.add(glowRing);
+
+    const nameSprite = createFloatingTagSprite(cfg.tag, cfg.tagColor);
+    nameSprite.position.set(0, 2.18, 0);
+    group.add(nameSprite);
+
+    scene.add(group);
+
+    return {
+        slot: cfg.slot,
+        team: cfg.team,
+        isHuman: cfg.isHuman,
+        humanId: cfg.humanId,
+        tag: cfg.tag,
+        tagColor: cfg.tagColor,
+        role: cfg.role,
+        mesh: group,
+        torsoPivot: torsoPivot,
+        headPivot: headPivot,
+        armPivot: armR.shoulder,
+        armElbow: armR.elbow,
+        freeArm: armL.shoulder,
+        freeElbow: armL.elbow,
+        racket: racket,
+        baseRing: baseRing,
+        glowRing: glowRing,
+        legL: legL,
+        legR: legR,
+        leftLeg: legL.hip,
+        rightLeg: legR.hip,
+        walkPhase: Math.random() * Math.PI * 2,
+        pos: new THREE.Vector3(0, 0, cfg.team === 1 ? 11.5 : -11.5),
+        homePos: new THREE.Vector3(0, 0, cfg.team === 1 ? 11.5 : -11.5),
+        vel: new THREE.Vector3(0, 0, 0),
+        isSwinging: false,
+        swingTimer: 0,
+        chargePower: 0,
+        isCharging: false,
+        queuedShot: 'TOPSPIN',
+        aiReactionTimer: 0,
+        aiTargetX: 0,
+        aiTargetZ: cfg.team === 1 ? 11.5 : -11.5
+    };
+}
+
+
+function createFloatingTagSprite(text, accentColor) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.beginPath();
+    if (ctx.roundRect) {
+        ctx.roundRect(28, 10, 200, 44, 22);
+    } else {
+        ctx.rect(28, 10, 200, 44);
+    }
+    ctx.fill();
+
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = accentColor;
+    ctx.stroke();
+
+    ctx.font = '900 26px "Noto Sans KR", sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 128, 33);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(1.8, 0.45, 1);
+    return sprite;
+}
+
+function applyCourtTheme(themeKey) {
+    const theme = COURT_THEMES[themeKey];
+    if (courtMesh && outerCourtMesh) {
+        courtMesh.material.color.set(theme.innerColor);
+        outerCourtMesh.material.color.set(theme.outerColor);
+    }
+    const modeLabel = gameState.isDoubles ? 'DOUBLES 2v2' : 'SINGLES 1v1';
+    document.getElementById('hud-match-info').textContent = `${modeLabel} • ${theme.name}`;
+    document.getElementById('minimap-mode-tag').textContent = gameState.isDoubles ? 'DOUBLES RADAR' : 'SINGLES RADAR';
+}
+
+/**
+ * ============================================================================
+ * 5. UI 피드백 및 테니스 정식 점수 계산 엔진
+ * ============================================================================
+ */
+function showFeedback(text, colorClass = 'text-amber-300', subText = '') {
+    const container = document.getElementById('feedback-container');
+    if (!container) return;
+    container.innerHTML = '';
+
+    const el = document.createElement('div');
+    el.className = 'feedback-anim whitespace-nowrap drop-shadow-[0_4px_12px_rgba(0,0,0,0.9)]';
+    el.innerHTML = `
+        <div class="text-3xl sm:text-5xl font-black tracking-tight ${colorClass}">${text}</div>
+        ${subText ? `<div class="text-sm sm:text-lg font-bold text-white mt-1 bg-slate-950/75 px-3 py-0.5 rounded-full inline-block">${subText}</div>` : ''}
+    `;
+    container.appendChild(el);
+}
+
+function formatTennisPoints(pPts, oPts) {
+    if (pPts >= 3 && oPts >= 3) {
+        if (pPts === oPts) return '40';
+        return pPts > oPts ? 'AD' : '40';
+    }
+    const table = ['0', '15', '30', '40'];
+    return table[Math.min(3, pPts)] || '0';
+}
+
+function updateScoreboardUI() {
+    const p1 = gameState.score.p1;
+    const p2 = gameState.score.p2;
+
+    document.getElementById('p1-sets').textContent = p1.sets;
+    document.getElementById('p1-games').textContent = p1.games;
+    document.getElementById('p1-pts').textContent = formatTennisPoints(p1.points, p2.points);
+
+    document.getElementById('p2-sets').textContent = p2.sets;
+    document.getElementById('p2-games').textContent = p2.games;
+    document.getElementById('p2-pts').textContent = formatTennisPoints(p2.points, p1.points);
+
+    document.getElementById('p1-serve-dot').style.opacity = gameState.serverTeam === 1 ? '1' : '0';
+    document.getElementById('p2-serve-dot').style.opacity = gameState.serverTeam === 2 ? '1' : '0';
+    drawScoreboardTexture();
+}
+
+function awardPoint(winnerTeam, reasonText) {
+    if (gameState.phase === 'POINT_END' || gameState.status === 'GAMEOVER') return;
+    gameState.phase = 'POINT_END';
+    gameState.pointTimer = 1.75;
+
+    const winner = winnerTeam === 1 ? gameState.score.p1 : gameState.score.p2;
+    const loser = winnerTeam === 1 ? gameState.score.p2 : gameState.score.p1;
+    const winnerName = document.getElementById(winnerTeam === 1 ? 'p1-name' : 'p2-name').textContent;
+
+    winner.points++;
+    sound.playApplause();
+    cheerCrowd(1.0);
+
+    let callSub = `${winnerName} 득점`;
+    if (winner.points >= 4 && winner.points - loser.points >= 2) {
+        winner.games++;
+        winner.points = 0;
+        loser.points = 0;
+
+        if (gameState.isDoubles) {
+            gameState.serveRotationIdx = (gameState.serveRotationIdx + 1) % 4;
+            gameState.activeServerSlot = gameState.serveRotationIdx;
+            gameState.serverTeam = gameState.players[gameState.activeServerSlot].team;
+        } else {
+            gameState.serverTeam = gameState.serverTeam === 1 ? 2 : 1;
+            gameState.activeServerSlot = gameState.serverTeam === 1 ? 0 : 1;
+        }
+        callSub = `GAME ${winnerName}!`;
+        cheerCrowd(1.0);
+
+        const target = gameState.gamesToWin;
+        if ((winner.games >= target && winner.games - loser.games >= 2) || winner.games >= target + 1) {
+            winner.sets++;
+            updateScoreboardUI();
+            showFeedback('GAME, SET & MATCH!', 'text-amber-400', `${winnerName} 최종 승리!`);
+            cheerCrowd(2.0);
+            setTimeout(() => endMatch(winnerTeam), 1600);
+            return;
+        }
+    } else if (winner.points >= 3 && loser.points >= 3 && winner.points === loser.points) {
+        callSub = 'DEUCE (듀스)';
+    } else if (winner.points >= 4 && winner.points - loser.points === 1) {
+        callSub = `ADVANTAGE ${winnerName}`;
+    }
+
+    const totalPts = gameState.score.p1.points + gameState.score.p2.points;
+    gameState.serveSide = (totalPts % 2 === 0) ? 'DEUCE' : 'AD';
+    gameState.serveFaults = 0;
+
+    updateScoreboardUI();
+    showFeedback(reasonText, winnerTeam === 1 ? 'text-sky-400' : 'text-rose-400', callSub);
+}
+
+function setupServePosition() {
+    gameState.phase = 'SERVE_READY';
+    const isDeuce = gameState.serveSide === 'DEUCE';
+    const serverPlayer = gameState.players[gameState.activeServerSlot];
+    gameState.serverTeam = serverPlayer.team;
+
+    if (!gameState.isDoubles) {
+        const p1 = gameState.players[0];
+        const p2 = gameState.players[1];
+        const sideX = isDeuce ? 2.1 : -2.1;
+
+        p1.pos.set(sideX, 0, COURT_SPECS.HALF_LENGTH + 0.5);
+        p2.pos.set(sideX, 0, -COURT_SPECS.HALF_LENGTH - 0.5);
+        p1.homePos.set(0, 0, 11.2);
+        p2.homePos.set(0, 0, -11.2);
+    } else {
+        const t1Players = gameState.players.filter(p => p.team === 1);
+        const t2Players = gameState.players.filter(p => p.team === 2);
+
+        const t1Server = t1Players.find(p => p.slot === gameState.activeServerSlot) || t1Players[0];
+        const t1Partner = t1Players.find(p => p !== t1Server);
+
+        const t1MainX = isDeuce ? 2.5 : -2.5;
+        const t1PartnerX = isDeuce ? -2.2 : 2.2;
+
+        t1Server.pos.set(t1MainX, 0, COURT_SPECS.HALF_LENGTH + 0.5);
+        t1Server.role = 'BASELINE';
+        t1Server.homePos.set(t1MainX * 0.9, 0, 11.0);
+
+        t1Partner.pos.set(t1PartnerX, 0, gameState.serverTeam === 1 ? 3.8 : 6.8);
+        t1Partner.role = 'NET';
+        t1Partner.homePos.set(t1PartnerX * 0.9, 0, 4.2);
+
+        const t2Server = t2Players.find(p => p.slot === gameState.activeServerSlot) || t2Players[0];
+        const t2Partner = t2Players.find(p => p !== t2Server);
+
+        const t2MainX = isDeuce ? 2.5 : -2.5;
+        const t2PartnerX = isDeuce ? -2.2 : 2.2;
+
+        t2Server.pos.set(t2MainX, 0, -COURT_SPECS.HALF_LENGTH - 0.5);
+        t2Server.role = 'BASELINE';
+        t2Server.homePos.set(t2MainX * 0.9, 0, -11.0);
+
+        t2Partner.pos.set(t2PartnerX, 0, gameState.serverTeam === 2 ? -3.8 : -6.8);
+        t2Partner.role = 'NET';
+        t2Partner.homePos.set(t2PartnerX * 0.9, 0, -4.2);
+    }
+
+    const dirSign = serverPlayer.team === 1 ? -1 : 1;
+    gameState.ball.pos.set(
+        serverPlayer.pos.x + (serverPlayer.team === 1 ? -0.35 : 0.35),
+        1.05,
+        serverPlayer.pos.z + dirSign * 0.3
+    );
+    gameState.ball.vel.set(0, 0, 0);
+    gameState.ball.spin.set(0, 0, 0);
+    gameState.ball.bounceCount = 0;
+    gameState.ball.lastHitterSlot = -1;
+    gameState.ball.lastHitterTeam = 0;
+    gameState.ball.isServeBall = true;
+    gameState.ball.isFirstReturnPending = false;
+    gameState.ball.trail = [];
+
+    if (!serverPlayer.isHuman) {
+        serverPlayer.aiReactionTimer = 0.85;
+    }
+}
+
+/**
+ * ============================================================================
+ * 6. 타격 메커니즘, 서브 토스 및 물리 엔진
+ * ============================================================================
+ */
+function initiatePlayerAction(player, shotType = 'TOPSPIN') {
+    if (gameState.status !== 'PLAYING' || !player) return;
+
+    const currentServer = gameState.players[gameState.activeServerSlot];
+
+    if (gameState.phase === 'SERVE_READY' && currentServer.slot === player.slot) {
+        gameState.phase = 'SERVE_TOSS';
+        gameState.ball.vel.set(0, 6.4, 0);
+        gameState.ball.pos.x = player.pos.x + (player.team === 1 ? -0.3 : 0.3);
+        gameState.ball.pos.z = player.pos.z + (player.team === 1 ? -0.3 : 0.3);
+        gameState.ball.pos.y = 1.25;
+        player.isCharging = true;
+        player.chargePower = 0.2;
+        updateShotHUD(player.humanId, 'TOSS! 정점에서 스윙!');
+        return;
+    }
+
+    if (gameState.phase === 'SERVE_TOSS' && currentServer.slot === player.slot) {
+        executeServeHit(player, shotType);
+        return;
+    }
+
+    if (gameState.phase === 'RALLY') {
+        triggerSwing(player, shotType);
+    }
+}
+
+function executeServeHit(player, shotType) {
+    const ballY = gameState.ball.pos.y;
+    if (ballY < 1.3) return;
+
+    const heightDiff = Math.abs(ballY - 2.65);
+    let timingGrade = 'GOOD';
+    let powerMult = 1.0;
+
+    if (heightDiff < 0.28) {
+        timingGrade = 'PERFECT SERVE!';
+        powerMult = 1.18;
+        showFeedback('PERFECT!', 'text-amber-300', '강력한 플랫 서브!');
+    } else if (heightDiff < 0.65) {
+        timingGrade = 'GOOD';
+        powerMult = 1.0;
+    } else {
+        timingGrade = 'LATE / EARLY';
+        powerMult = 0.85;
+    }
+
+    player.isSwinging = true;
+    player.swingTimer = 0.35;
+    player.isCharging = false;
+
+    const dirZ = player.team === 1 ? -1 : 1;
+    const targetBoxCenterX = gameState.serveSide === 'DEUCE'
+        ? (player.team === 1 ? -2.05 : 2.05)
+        : (player.team === 1 ? 2.05 : -2.05);
+
+    let aimOffsetX = 0;
+    if (player.isHuman) {
+        const moveInput = getHumanMoveInput(player.humanId);
+        aimOffsetX = moveInput.x * 1.15;
+    } else {
+        aimOffsetX = (Math.random() - 0.5) * 1.1;
+    }
+
+    const targetX = targetBoxCenterX + aimOffsetX;
+    const targetZ = dirZ * (COURT_SPECS.SERVICE_LINE * 0.78);
+
+    const themeSpeed = COURT_THEMES[gameState.courtType].speedMult;
+    const baseSpeed = (shotType === 'SLICE' ? 20.0 : 23.8) * powerMult * themeSpeed;
+
+    const dx = targetX - gameState.ball.pos.x;
+    const dz = targetZ - gameState.ball.pos.z;
+    const horizDist = Math.hypot(dx, dz);
+    const flightTime = horizDist / baseSpeed;
+
+    const gravity = 19.6;
+    const vy = (0.05 - gameState.ball.pos.y + 0.5 * gravity * flightTime * flightTime) / flightTime;
+
+    gameState.ball.vel.set((dx / horizDist) * baseSpeed, vy, (dz / horizDist) * baseSpeed);
+    gameState.ball.spin.set(shotType === 'SLICE' ? -4 : 5.5, 0, 0);
+    gameState.ball.lastHitterSlot = player.slot;
+    gameState.ball.lastHitterTeam = player.team;
+    gameState.ball.bounceCount = 0;
+    gameState.ball.isServeBall = true;
+    gameState.ball.isFirstReturnPending = true;
+
+    gameState.phase = 'RALLY';
+    sound.playHit(powerMult, shotType);
+    updateShotHUD(player.humanId, timingGrade);
+
+    notifyAIOnBallHit();
+}
+
+function notifyAIOnBallHit() {
+    const ball = gameState.ball;
+    const defendingTeam = ball.lastHitterTeam === 1 ? 2 : 1;
+    const strikePoint = predictOptimalStrikePoint();
+
+    const defenders = gameState.players.filter(p => p.team === defendingTeam);
+    if (defenders.length === 0) return;
+
+    let bestDefender = defenders[0];
+    let minDist = Infinity;
+    defenders.forEach(p => {
+        const d = Math.hypot(strikePoint.x - p.pos.x, strikePoint.z - p.pos.z);
+        if (d < minDist) {
+            minDist = d;
+            bestDefender = p;
+        }
+    });
+
+    defenders.forEach(p => {
+        if (!p.isHuman) {
+            p.aiReactionTimer = ball.isFirstReturnPending ? 0 : AI_CONFIGS[gameState.difficulty].reactionDelay;
+            if (p.slot === bestDefender.slot) {
+                p.aiTargetX = strikePoint.x;
+                p.aiTargetZ = strikePoint.z;
+            } else {
+                const coverX = strikePoint.x > 0 ? -2.2 : 2.2;
+                const coverZ = p.team === 1 ? (p.role === 'NET' ? 4.2 : 10.5) : (p.role === 'NET' ? -4.2 : -10.5);
+                p.aiTargetX = coverX;
+                p.aiTargetZ = coverZ;
+            }
+        }
+    });
+}
+
+function triggerSwing(player, shotType) {
+    if (player.isSwinging && player.swingTimer > 0.14) return;
+
+    player.isSwinging = true;
+    player.swingTimer = 0.32;
+    player.queuedShot = shotType;
+
+    const ball = gameState.ball;
+    if (ball.lastHitterTeam === player.team) return;
+
+    const distXZ = Math.hypot(ball.pos.x - player.pos.x, ball.pos.z - player.pos.z);
+
+    let hitRadius = 2.2;
+    if (!player.isHuman && ball.isFirstReturnPending) {
+        const bonus = AI_CONFIGS[gameState.difficulty].firstReturnBonus;
+        hitRadius = 2.2 + bonus * 0.75;
+    }
+
+    if (distXZ <= hitRadius && ball.pos.y <= 3.15) {
+        hitBallInRally(player, shotType, distXZ);
+    } else {
+        updateShotHUD(player.humanId, 'SWING');
+    }
+}
+
+function hitBallInRally(player, shotType, distXZ) {
+    const ball = gameState.ball;
+    const isTeam1 = player.team === 1;
+    const dirZ = isTeam1 ? -1 : 1;
+
+    let timingBonus = 1.0;
+    let feedbackLabel = shotType;
+    if (Math.abs(distXZ - 1.0) < 0.4) {
+        timingBonus = 1.14;
+        feedbackLabel = `PERFECT ${shotType}!`;
+        if (player.isHuman) {
+            showFeedback('PERFECT!', 'text-emerald-300', `${player.tag} ${shotType}`);
+        }
+    }
+
+    let effectiveShot = shotType;
+    const isNearNet = Math.abs(player.pos.z) < 5.5;
+    if (ball.pos.y > 1.85 && Math.abs(player.pos.z) < 6.8 && shotType !== 'LOB') {
+        effectiveShot = 'SMASH';
+        timingBonus = 1.26;
+        if (player.isHuman) showFeedback('SMASH!!', 'text-amber-400', `${player.tag} 오버헤드 스매시!`);
+    } else if (ball.bounceCount === 0 && isNearNet && shotType !== 'LOB') {
+        effectiveShot = 'VOLLEY';
+        timingBonus = 1.12;
+        if (player.isHuman) showFeedback('VOLLEY!', 'text-sky-300', `${player.tag} 네트 발리!`);
+    }
+
+    const maxCornerX = gameState.isDoubles ? 4.85 : 3.65;
+    let aimX = 0;
+    let depthFactor = 0.82;
+
+    if (player.isHuman) {
+        const moveInput = getHumanMoveInput(player.humanId);
+        if (moveInput.x < -0.1) aimX = -maxCornerX;
+        else if (moveInput.x > 0.1) aimX = maxCornerX;
+        else aimX = (Math.random() - 0.5) * 1.4;
+
+        const forwardPush = isTeam1 ? -moveInput.z : moveInput.z;
+        if (forwardPush > 0.1) depthFactor = 0.93;
+        else if (forwardPush < -0.1) depthFactor = 0.54;
+    } else {
+        const aiCfg = AI_CONFIGS[gameState.difficulty];
+        const corner = Math.random() > 0.5 ? 1 : -1;
+        aimX = corner * (maxCornerX * 0.72 + Math.random() * (maxCornerX * 0.25)) + (Math.random() - 0.5) * aiCfg.errorMargin;
+        depthFactor = 0.74 + Math.random() * 0.20;
+        timingBonus *= aiCfg.powerMult;
+    }
+
+    const targetZ = dirZ * (COURT_SPECS.HALF_LENGTH * depthFactor);
+    const themeSpeed = COURT_THEMES[gameState.courtType].speedMult;
+
+    let speed = 20.5;
+    let spinX = 0;
+
+    switch (effectiveShot) {
+        case 'TOPSPIN':
+            speed = 21.8 * timingBonus * themeSpeed;
+            spinX = 11.0;
+            break;
+        case 'SLICE':
+            speed = 16.8 * timingBonus * themeSpeed;
+            spinX = -7.2;
+            break;
+        case 'VOLLEY':
+            speed = 20.5 * timingBonus * themeSpeed;
+            spinX = -2.0;
+            depthFactor = 0.68;
+            break;
+        case 'LOB':
+            speed = 13.6 * themeSpeed;
+            spinX = 3.0;
+            depthFactor = 0.90;
+            break;
+        case 'SMASH':
+            speed = 28.0 * themeSpeed;
+            spinX = 8.0;
+            break;
+    }
+
+    const dx = aimX - ball.pos.x;
+    const dz = targetZ - ball.pos.z;
+    const horizDist = Math.max(1.0, Math.hypot(dx, dz));
+    const flightTime = horizDist / speed;
+
+    const gravity = 19.6 + spinX * 0.45;
+    let vy = (0.05 - ball.pos.y + 0.5 * gravity * flightTime * flightTime) / flightTime;
+
+    if (effectiveShot === 'LOB') {
+        vy = Math.max(vy, 11.8);
+    } else if (effectiveShot !== 'SMASH') {
+        const timeToNet = Math.abs(ball.pos.z) / (Math.abs(dz / horizDist) * speed || 1);
+        const yAtNet = ball.pos.y + vy * timeToNet - 0.5 * gravity * timeToNet * timeToNet;
+        if (yAtNet < COURT_SPECS.NET_HEIGHT_CENTER + 0.28) {
+            vy += (COURT_SPECS.NET_HEIGHT_CENTER + 0.34 - yAtNet) / Math.max(0.15, timeToNet);
+        }
+    }
+
+    ball.vel.set((dx / horizDist) * speed, vy, (dz / horizDist) * speed);
+    ball.spin.set(spinX, 0, 0);
+    ball.lastHitterSlot = player.slot;
+    ball.lastHitterTeam = player.team;
+    ball.bounceCount = 0;
+    ball.isServeBall = false;
+    ball.isFirstReturnPending = false;
+
+    sound.playHit(timingBonus, effectiveShot);
+    updateShotHUD(player.humanId, feedbackLabel);
+
+    notifyAIOnBallHit();
+}
+
+function updateShotHUD(humanId, text) {
+    if (!humanId) return;
+    const el = document.getElementById(`p${humanId}-shot-type`);
+    if (el) el.textContent = text;
+}
+
+function getHumanMoveInput(humanId) {
+    let vx = 0, vz = 0;
+    if (humanId === 1) {
+        if (gameState.keys['KeyA']) vx -= 1;
+        if (gameState.keys['KeyD']) vx += 1;
+        if (gameState.keys['KeyW']) vz -= 1;
+        if (gameState.keys['KeyS']) vz += 1;
+    } else if (humanId === 2) {
+        if (gameState.keys['ArrowLeft']) vx -= 1;
+        if (gameState.keys['ArrowRight']) vx += 1;
+        if (gameState.keys['ArrowUp']) vz -= 1;
+        if (gameState.keys['ArrowDown']) vz += 1;
+    } else if (humanId === 3) {
+        if (gameState.keys['KeyJ']) vx -= 1;
+        if (gameState.keys['KeyL']) vx += 1;
+        if (gameState.keys['KeyI']) vz -= 1;
+        if (gameState.keys['KeyK']) vz += 1;
+    } else if (humanId === 4) {
+        if (gameState.keys['KeyF']) vx -= 1;
+        if (gameState.keys['KeyH']) vx += 1;
+        if (gameState.keys['KeyT']) vz -= 1;
+        if (gameState.keys['KeyG']) vz += 1;
+    }
+    if (vx !== 0 || vz !== 0) {
+        const len = Math.hypot(vx, vz);
+        vx /= len;
+        vz /= len;
+    }
+    return { x: vx, z: vz };
+}
+
+/**
+ * ============================================================================
+ * 7. 프레임별 업데이트 루프 (최대 4인 플레이어 이동, 복식 AI 포메이션 및 물리)
+ * ============================================================================
+ */
+function updatePlayers(dt) {
+    const moveSpeed = 8.8;
+    const currentServer = gameState.players[gameState.activeServerSlot];
+    const maxCourtX = gameState.isDoubles ? 7.6 : 6.8;
+
+    gameState.players.forEach(p => {
+        let vx = 0, vz = 0;
+
+        if (p.isHuman) {
+            const inp = getHumanMoveInput(p.humanId);
+            vx = inp.x * moveSpeed;
+            vz = inp.z * moveSpeed;
+
+            if ((gameState.phase === 'SERVE_READY' || gameState.phase === 'SERVE_TOSS') && currentServer.slot === p.slot) {
+                vz = 0;
+                p.pos.x = THREE.MathUtils.clamp(p.pos.x + vx * dt, -maxCourtX * 0.75, maxCourtX * 0.75);
+                if (gameState.serveSide === 'DEUCE') p.pos.x = Math.max(0.2, p.pos.x);
+                else p.pos.x = Math.min(-0.2, p.pos.x);
+            } else {
+                p.pos.x = THREE.MathUtils.clamp(p.pos.x + vx * dt, -maxCourtX, maxCourtX);
+                if (p.team === 1) {
+                    p.pos.z = THREE.MathUtils.clamp(p.pos.z + vz * dt, 0.9, 15.0);
+                } else {
+                    p.pos.z = THREE.MathUtils.clamp(p.pos.z + vz * dt, -15.0, -0.9);
+                }
+            }
+        } else {
+            const aiMove = updateAI(p, dt);
+            vx = aiMove.vx;
+            vz = aiMove.vz;
+        }
+
+        animateAvatar(p, vx, vz, dt);
+    });
+
+    if (gameState.phase === 'SERVE_TOSS' && currentServer.isHuman) {
+        const heightRatio = THREE.MathUtils.clamp((gameState.ball.pos.y - 1.2) / 1.7, 0, 1);
+        const barEl = document.getElementById(`p${currentServer.humanId}-power-bar`);
+        if (barEl) barEl.style.width = `${heightRatio * 100}%`;
+    } else {
+        gameState.players.forEach(p => {
+            if (p.isHuman) {
+                const barEl = document.getElementById(`p${p.humanId}-power-bar`);
+                if (barEl) barEl.style.width = p.isSwinging ? '85%' : '0%';
+            }
+        });
+    }
+}
+
+function updateAI(ai, dt) {
+    const cfg = AI_CONFIGS[gameState.difficulty];
+    const ball = gameState.ball;
+    const currentServer = gameState.players[gameState.activeServerSlot];
+
+    if (currentServer.slot === ai.slot) {
+        if (gameState.phase === 'SERVE_READY') {
+            ai.aiReactionTimer -= dt;
+            if (ai.aiReactionTimer <= 0) {
+                initiatePlayerAction(ai, 'TOPSPIN');
+            }
+            return { vx: 0, vz: 0 };
+        }
+        if (gameState.phase === 'SERVE_TOSS') {
+            if (ball.vel.y < 0.8 && ball.pos.y >= 2.35) {
+                const shot = Math.random() > 0.35 ? 'TOPSPIN' : 'SLICE';
+                initiatePlayerAction(ai, shot);
+            }
+            return { vx: 0, vz: 0 };
+        }
+    }
+
+    if (gameState.phase === 'RALLY') {
+        const isDefendingTeam = ball.lastHitterTeam !== ai.team;
+
+        if (isDefendingTeam) {
+            if (ai.aiReactionTimer > 0 && !ball.isFirstReturnPending) {
+                ai.aiReactionTimer -= dt;
+            } else {
+                const strikePoint = predictOptimalStrikePoint();
+
+                let shouldChaseBall = true;
+                if (gameState.isDoubles) {
+                    const teammate = gameState.players.find(p => p.team === ai.team && p.slot !== ai.slot);
+                    if (teammate) {
+                        const myDist = Math.hypot(strikePoint.x - ai.pos.x, strikePoint.z - ai.pos.z);
+                        const mateDist = Math.hypot(strikePoint.x - teammate.pos.x, strikePoint.z - teammate.pos.z);
+                        const isDeepBall = ai.team === 1 ? (strikePoint.z > 6.5) : (strikePoint.z < -6.5);
+                        if (ai.role === 'NET' && isDeepBall && !teammate.isHuman) {
+                            shouldChaseBall = false;
+                        } else if (!teammate.isHuman && mateDist + 1.2 < myDist) {
+                            shouldChaseBall = false;
+                        }
+                    }
+                }
+
+                if (shouldChaseBall) {
+                    const maxX = gameState.isDoubles ? 6.8 : 6.0;
+                    ai.aiTargetX = THREE.MathUtils.clamp(strikePoint.x, -maxX, maxX);
+                    if (ai.team === 1) {
+                        ai.aiTargetZ = THREE.MathUtils.clamp(strikePoint.z, 1.4, 13.8);
+                    } else {
+                        ai.aiTargetZ = THREE.MathUtils.clamp(strikePoint.z, -13.8, -1.4);
+                    }
+                } else {
+                    ai.aiTargetX = strikePoint.x > 0 ? -2.3 : 2.3;
+                    ai.aiTargetZ = ai.homePos.z;
+                }
+            }
+
+            const distToBall = Math.hypot(ball.pos.x - ai.pos.x, ball.pos.z - ai.pos.z);
+            const triggerRange = ball.isFirstReturnPending ? 2.45 : 1.95;
+
+            if (distToBall <= triggerRange && ball.pos.y <= 2.85 && !ai.isSwinging) {
+                if (ball.isFirstReturnPending) {
+                    const safeShot = Math.random() > 0.3 ? 'TOPSPIN' : 'SLICE';
+                    triggerSwing(ai, safeShot);
+                } else {
+                    const r = Math.random();
+                    const shotChoice = r < 0.65 ? 'TOPSPIN' : (r < 0.88 ? 'SLICE' : 'LOB');
+                    triggerSwing(ai, shotChoice);
+                }
+            }
+        } else {
+            ai.aiTargetX = ai.homePos.x;
+            ai.aiTargetZ = ai.homePos.z;
+        }
+    } else {
+        ai.aiTargetX = ai.pos.x;
+        ai.aiTargetZ = ai.pos.z;
+    }
+
+    const dx = ai.aiTargetX - ai.pos.x;
+    const dz = ai.aiTargetZ - ai.pos.z;
+    const distToTarget = Math.hypot(dx, dz);
+
+    const effectiveSpeed = (ball.isFirstReturnPending && ball.lastHitterTeam !== ai.team)
+        ? cfg.speed * 1.15
+        : cfg.speed;
+
+    let vx = 0, vz = 0;
+    if (distToTarget > 0.12) {
+        vx = (dx / distToTarget) * effectiveSpeed;
+        vz = (dz / distToTarget) * effectiveSpeed;
+        ai.pos.x += vx * dt;
+        ai.pos.z += vz * dt;
+    }
+
+    return { vx, vz };
+}
+
+const _tmpV = new THREE.Vector3();
+function shortAngle(a) {
+    return Math.atan2(Math.sin(a), Math.cos(a));
+}
+/* 준비 → 임팩트(0.45) → 팔로스루 3단계 보간 */
+function swingLerp(e, a, b, c) {
+    if (e < 0.45) return a + (b - a) * (e / 0.45);
+    return b + (c - b) * ((e - 0.45) / 0.55);
+}
+
+function animateAvatar(player, vx, vz, dt) {
+    player.mesh.position.copy(player.pos);
+
+    const baseYaw = player.team === 1 ? Math.PI : 0;
+    const speed = Math.hypot(vx, vz);
+    const running = speed > 0.6;
+    const tp = player.torsoPivot;
+    const k = Math.min(1, dt * 9);
+
+    /* 진행 방향으로 상체를 살짝 비튼다 */
+    let yawOff = 0;
+    if (running) {
+        const sgn = player.team === 1 ? -1 : 1;
+        yawOff = THREE.MathUtils.clamp(sgn * vx * 0.05, -0.45, 0.45);
+    }
+    const wantYaw = baseYaw + yawOff;
+    const dYaw = shortAngle(wantYaw - player.mesh.rotation.y);
+    player.mesh.rotation.y += Math.abs(dYaw) > 2.2 ? dYaw : dYaw * Math.min(1, dt * 11);
+
+    /* ---------- 다리 ---------- */
+    if (running) {
+        player.walkPhase += dt * (5.4 + speed * 0.6);
+        const s = Math.sin(player.walkPhase);
+        const c = Math.cos(player.walkPhase);
+
+        player.legR.hip.rotation.x = s * 0.74;
+        player.legL.hip.rotation.x = -s * 0.74;
+        player.legR.knee.rotation.x = -Math.max(0, -s) * 1.1 - 0.14;
+        player.legL.knee.rotation.x = -Math.max(0, s) * 1.1 - 0.14;
+
+        tp.position.y = 0.905 + Math.abs(c) * 0.045;
+        tp.rotation.x += (0.12 - tp.rotation.x) * k;
+        const leanSgn = player.team === 1 ? -1 : 1;
+        tp.rotation.z += (THREE.MathUtils.clamp(leanSgn * vx * 0.018, -0.2, 0.2) - tp.rotation.z) * k;
+    } else {
+        player.walkPhase += dt * 2.7;
+        const b = Math.sin(player.walkPhase);
+        player.legR.hip.rotation.x += (0.04 - player.legR.hip.rotation.x) * k;
+        player.legL.hip.rotation.x += (-0.04 - player.legL.hip.rotation.x) * k;
+        const crouch = -0.28 - b * 0.055;
+        player.legR.knee.rotation.x += (crouch - player.legR.knee.rotation.x) * k;
+        player.legL.knee.rotation.x += (crouch - player.legL.knee.rotation.x) * k;
+        tp.position.y = 0.892 + b * 0.014;
+        tp.rotation.x += (0.15 - tp.rotation.x) * k;
+        tp.rotation.z += (0 - tp.rotation.z) * k;
+    }
+
+    /* ---------- 머리는 공을 따라간다 ---------- */
+    _tmpV.subVectors(gameState.ball.pos, player.pos);
+    const wantHead = shortAngle(Math.atan2(_tmpV.x, _tmpV.z) - player.mesh.rotation.y);
+    player.headPivot.rotation.y +=
+        (THREE.MathUtils.clamp(wantHead, -0.5, 0.5) - player.headPivot.rotation.y) * Math.min(1, dt * 7);
+    const pitch = THREE.MathUtils.clamp((gameState.ball.pos.y - 1.4) * -0.14, -0.18, 0.18);
+    player.headPivot.rotation.x += (pitch - player.headPivot.rotation.x) * Math.min(1, dt * 6);
+
+    /* ---------- 팔과 스윙 ---------- */
+    if (player.isSwinging) {
+        player.swingTimer -= dt;
+        const pr = THREE.MathUtils.clamp(1 - player.swingTimer / 0.32, 0, 1);
+        const e = pr * pr * (3 - 2 * pr);
+
+        /* 오른손 포핸드 : 뒤로 당겼다 → 몸 앞에서 임팩트 → 왼어깨 위로 마무리 */
+        player.armPivot.rotation.x = swingLerp(e, 0.78, -0.72, -1.42);
+        player.armPivot.rotation.z = swingLerp(e, 0.50, 0.56, -0.82);
+        player.armPivot.rotation.y = swingLerp(e, 0.55, 0.00, -0.60);
+        player.armElbow.rotation.x = swingLerp(e, -1.60, -0.48, -1.18);
+
+        player.freeArm.rotation.x = swingLerp(e, -0.90, -0.60, -0.18);
+        player.freeArm.rotation.z = swingLerp(e, -0.85, -0.45, -0.12);
+        player.freeElbow.rotation.x = swingLerp(e, -1.20, -0.90, -0.55);
+
+        tp.rotation.y = swingLerp(e, 0.52, -0.10, -0.62);
+        tp.rotation.x += (0.17 - tp.rotation.x) * k;
+
+        if (player.swingTimer <= 0) player.isSwinging = false;
+    } else {
+        /* 레디 포지션 : 라켓을 몸 앞에 세워 든다 */
+        player.armPivot.rotation.x += (-0.36 - player.armPivot.rotation.x) * k;
+        player.armPivot.rotation.y += (0.1 - player.armPivot.rotation.y) * k;
+        player.armPivot.rotation.z += (-0.26 - player.armPivot.rotation.z) * k;
+        player.armElbow.rotation.x += (-0.78 - player.armElbow.rotation.x) * k;
+        tp.rotation.y += (0 - tp.rotation.y) * k;
+
+        if (running) {
+            const s2 = Math.sin(player.walkPhase);
+            player.freeArm.rotation.x = -0.25 + s2 * 0.7;
+            player.freeArm.rotation.z += (0.2 - player.freeArm.rotation.z) * k;
+            player.freeElbow.rotation.x = -0.6 - Math.max(0, s2) * 0.5;
+        } else {
+            player.freeArm.rotation.x += (-0.42 - player.freeArm.rotation.x) * k;
+            player.freeArm.rotation.z += (0.3 - player.freeArm.rotation.z) * k;
+            player.freeElbow.rotation.x += (-0.95 - player.freeElbow.rotation.x) * k;
+        }
+    }
+
+    /* ---------- 타격 가능 거리에 들어오면 발밑 링이 빛난다 ---------- */
+    if (player.glowRing) {
+        const ball = gameState.ball;
+        const near = gameState.phase === 'RALLY' &&
+            ball.lastHitterTeam !== player.team &&
+            Math.hypot(ball.pos.x - player.pos.x, ball.pos.z - player.pos.z) < 2.3;
+        const want = near ? 0.62 + Math.sin(performance.now() * 0.012) * 0.22 : 0.18;
+        player.glowRing.material.opacity += (want - player.glowRing.material.opacity) * Math.min(1, dt * 10);
+    }
+}
+
+
+function updateBallPhysics(dt) {
+    const ball = gameState.ball;
+    const theme = COURT_THEMES[gameState.courtType];
+
+    if (gameState.phase === 'SERVE_READY') {
+        const serverObj = gameState.players[gameState.activeServerSlot];
+        ball.pos.set(
+            serverObj.pos.x + (serverObj.team === 1 ? -0.35 : 0.35),
+            1.05 + Math.sin(performance.now() * 0.008) * 0.05,
+            serverObj.pos.z + (serverObj.team === 1 ? -0.3 : 0.3)
+        );
+        updateBallVisuals();
+        return;
+    }
+
+    if (gameState.phase === 'SERVE_TOSS') {
+        ball.vel.y -= 14.5 * dt;
+        ball.pos.y += ball.vel.y * dt;
+
+        if (ball.pos.y <= COURT_SPECS.BALL_RADIUS) {
+            showFeedback('토스 리셋', 'text-slate-300', '토스 후 타이밍에 맞춰 다시 스윙하세요');
+            setupServePosition();
+        }
+        updateBallVisuals();
+        return;
+    }
+
+    if (gameState.phase !== 'RALLY') {
+        updateBallVisuals();
+        return;
+    }
+
+    const prevZ = ball.pos.z;
+    const gravity = 19.6 + ball.spin.x * 0.45;
+
+    ball.vel.y -= gravity * dt;
+    ball.vel.x *= Math.pow(0.995, dt * 60);
+    ball.vel.z *= Math.pow(0.995, dt * 60);
+
+    ball.pos.x += ball.vel.x * dt;
+    ball.pos.y += ball.vel.y * dt;
+    ball.pos.z += ball.vel.z * dt;
+
+    if ((prevZ > 0 && ball.pos.z <= 0) || (prevZ < 0 && ball.pos.z >= 0)) {
+        const netHeightAtX = COURT_SPECS.NET_HEIGHT_CENTER +
+            (Math.abs(ball.pos.x) / COURT_SPECS.HALF_DOUBLES) * (COURT_SPECS.NET_HEIGHT_POST - COURT_SPECS.NET_HEIGHT_CENTER);
+
+        if (Math.abs(ball.pos.x) <= COURT_SPECS.HALF_DOUBLES + 0.7 && ball.pos.y < netHeightAtX + COURT_SPECS.BALL_RADIUS) {
+            sound.playNet();
+            ball.vel.z *= -0.25;
+            ball.vel.y = 1.5;
+
+            if (ball.isServeBall) {
+                handleServeFault('NET FAULT!');
+            } else {
+                const winnerTeam = ball.lastHitterTeam === 1 ? 2 : 1;
+                awardPoint(winnerTeam, 'NET! (네트 걸림)');
+            }
+            updateBallVisuals();
+            return;
+        }
+    }
+
+    if (ball.pos.y <= COURT_SPECS.BALL_RADIUS && ball.vel.y < 0) {
+        ball.pos.y = COURT_SPECS.BALL_RADIUS;
+        ball.bounceCount++;
+
+        const impactSpeed = Math.abs(ball.vel.y);
+        sound.playBounce(impactSpeed / 12);
+
+        bounceMarkerMesh.position.set(ball.pos.x, 0.02, ball.pos.z);
+        bounceMarkerMesh.material.opacity = 0.9;
+
+        if (ball.bounceCount === 1) {
+            const inResult = checkLineInOrOut(ball.pos.x, ball.pos.z, ball.lastHitterTeam, ball.isServeBall);
+
+            if (!inResult.isIn) {
+                sound.playCall(false);
+                bounceMarkerMesh.material.color.set(0xf43f5e);
+                if (ball.isServeBall) {
+                    handleServeFault(inResult.reason);
+                } else {
+                    const winnerTeam = ball.lastHitterTeam === 1 ? 2 : 1;
+                    awardPoint(winnerTeam, inResult.reason);
+                }
+                updateBallVisuals();
+                return;
+            } else {
+                bounceMarkerMesh.material.color.set(0x34d399);
+                ball.isServeBall = false;
+            }
+        }
+
+        if (ball.bounceCount >= 2) {
+            sound.playCall(true);
+            awardPoint(ball.lastHitterTeam, 'WINNER! (투바운드)');
+            updateBallVisuals();
+            return;
+        }
+
+        ball.vel.y = Math.abs(ball.vel.y) * theme.bounceRestitution;
+        const spinKick = 1.0 + (ball.spin.x * 0.012);
+        ball.vel.z *= theme.friction * spinKick;
+        ball.vel.x *= theme.friction;
+        ball.spin.x *= 0.4;
+    }
+
+    if (Math.abs(ball.pos.z) > 23 || Math.abs(ball.pos.x) > 16) {
+        if (ball.bounceCount === 0) {
+            sound.playCall(false);
+            if (ball.isServeBall) {
+                handleServeFault('OUT!');
+            } else {
+                const winnerTeam = ball.lastHitterTeam === 1 ? 2 : 1;
+                awardPoint(winnerTeam, 'OUT! (노바운드 아웃)');
+            }
+        } else {
+            awardPoint(ball.lastHitterTeam, 'WINNER!');
+        }
+    }
+
+    updateBallVisuals();
+}
+
+function handleServeFault(reason) {
+    gameState.serveFaults++;
+    if (gameState.serveFaults === 1) {
+        gameState.phase = 'POINT_END';
+        gameState.pointTimer = 1.4;
+        showFeedback('FAULT! (폴트)', 'text-amber-400', '세컨드 서브 준비');
+    } else {
+        const receiverTeam = gameState.serverTeam === 1 ? 2 : 1;
+        awardPoint(receiverTeam, 'DOUBLE FAULT! (더블 폴트)');
+    }
+}
+
+function checkLineInOrOut(x, z, hitterTeam, isServe) {
+    const tol = COURT_SPECS.BALL_RADIUS * 0.85;
+    const expectedSide = hitterTeam === 1 ? -1 : 1;
+
+    if (Math.sign(z) !== expectedSide && Math.abs(z) > 0.1) {
+        return { isIn: false, reason: 'OUT! (네트 미통과)' };
+    }
+
+    if (isServe) {
+        const inDepth = Math.abs(z) <= COURT_SPECS.SERVICE_LINE + tol;
+        let inSide = false;
+        if (gameState.serveSide === 'DEUCE') {
+            inSide = hitterTeam === 1
+                ? (x >= -COURT_SPECS.HALF_SINGLES - tol && x <= tol)
+                : (x >= -tol && x <= COURT_SPECS.HALF_SINGLES + tol);
+        } else {
+            inSide = hitterTeam === 1
+                ? (x >= -tol && x <= COURT_SPECS.HALF_SINGLES + tol)
+                : (x >= -COURT_SPECS.HALF_SINGLES - tol && x <= tol);
+        }
+        return (inDepth && inSide)
+            ? { isIn: true, reason: 'IN' }
+            : { isIn: false, reason: 'SERVICE FAULT!' };
+    } else {
+        const validHalfWidth = gameState.isDoubles ? COURT_SPECS.HALF_DOUBLES : COURT_SPECS.HALF_SINGLES;
+        const inX = Math.abs(x) <= validHalfWidth + tol;
+        const inZ = Math.abs(z) <= COURT_SPECS.HALF_LENGTH + tol;
+        return (inX && inZ)
+            ? { isIn: true, reason: 'IN' }
+            : { isIn: false, reason: 'OUT! (라인 아웃)' };
+    }
+}
+
+function predictLandingPoint() {
+    const b = gameState.ball;
+    if (b.bounceCount > 0 || Math.abs(b.vel.z) < 0.1) {
+        return { x: b.pos.x + b.vel.x * 0.25, z: b.pos.z + b.vel.z * 0.25 };
+    }
+    const g = 19.6 + b.spin.x * 0.45;
+    const disc = b.vel.y * b.vel.y + 2 * g * Math.max(0, b.pos.y - COURT_SPECS.BALL_RADIUS);
+    const t = (b.vel.y + Math.sqrt(Math.max(0, disc))) / g;
+    return {
+        x: b.pos.x + b.vel.x * t,
+        z: b.pos.z + b.vel.z * t
+    };
+}
+
+function predictOptimalStrikePoint() {
+    const b = gameState.ball;
+    const theme = COURT_THEMES[gameState.courtType];
+    const landing = predictLandingPoint();
+
+    if (b.bounceCount >= 1) {
+        return {
+            x: b.pos.x + b.vel.x * 0.28,
+            z: b.pos.z + b.vel.z * 0.28
+        };
+    }
+
+    const postBounceTime = 0.32;
+    const spinKick = 1.0 + (b.spin.x * 0.012);
+    const postVelX = b.vel.x * theme.friction;
+    const postVelZ = b.vel.z * theme.friction * spinKick;
+
+    return {
+        x: landing.x + postVelX * postBounceTime,
+        z: landing.z + postVelZ * postBounceTime
+    };
+}
+
+function updateBallVisuals() {
+    const ball = gameState.ball;
+    ballMesh.position.copy(ball.pos);
+    ballMesh.rotation.x += ball.vel.z * 0.05;
+
+    ballShadowMesh.position.set(ball.pos.x, 0.015, ball.pos.z);
+    const heightScale = Math.max(0.4, 1 - ball.pos.y * 0.08);
+    ballShadowMesh.scale.set(heightScale, heightScale, 1);
+
+    if (bounceMarkerMesh.material.opacity > 0) {
+        bounceMarkerMesh.material.opacity = Math.max(0, bounceMarkerMesh.material.opacity - 0.012);
+    }
+
+    if (gameState.phase === 'RALLY' && ball.bounceCount === 0) {
+        const land = predictLandingPoint();
+        landingTargetMesh.position.set(land.x, 0.02, land.z);
+        landingTargetMesh.visible = true;
+    } else {
+        landingTargetMesh.visible = false;
+    }
+
+    if (gameState.phase === 'RALLY') {
+        ball.trail.push(ball.pos.clone());
+        if (ball.trail.length > MAX_TRAIL_POINTS) ball.trail.shift();
+    } else {
+        ball.trail = [];
+    }
+
+    const posAttr = trailGeometry.attributes.position;
+    for (let i = 0; i < MAX_TRAIL_POINTS; i++) {
+        const pt = ball.trail[i] || ball.pos;
+        posAttr.setXYZ(i, pt.x, pt.y, pt.z);
+    }
+    posAttr.needsUpdate = true;
+}
+
+function renderMinimap() {
+    const canvas = document.getElementById('minimap-canvas');
+    if (!canvas || gameState.status === 'MENU') return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.fillStyle = COURT_THEMES[gameState.courtType].innerColor;
+    ctx.fillRect(10, 12, w - 20, h - 24);
+
+    if (!gameState.isDoubles) {
+        const singlesRatio = COURT_SPECS.HALF_SINGLES / COURT_SPECS.HALF_DOUBLES;
+        const innerW = (w - 20) * singlesRatio;
+        const alleyW = ((w - 20) - innerW) / 2;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+        ctx.fillRect(10, 12, alleyW, h - 24);
+        ctx.fillRect(w - 10 - alleyW, 12, alleyW, h - 24);
+    }
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(10, 12, w - 20, h - 24);
+
+    ctx.beginPath();
+    ctx.moveTo(6, h / 2);
+    ctx.lineTo(w - 6, h / 2);
+    ctx.stroke();
+
+    const mapX = (x) => (w / 2) + (x / COURT_SPECS.HALF_DOUBLES) * ((w - 20) / 2);
+    const mapZ = (z) => (h / 2) + (z / COURT_SPECS.HALF_LENGTH) * ((h - 24) / 2);
+
+    gameState.players.forEach(p => {
+        ctx.fillStyle = p.tagColor;
+        ctx.beginPath();
+        ctx.arc(mapX(p.pos.x), mapZ(p.pos.z), 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    });
+
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(mapX(gameState.ball.pos.x), mapZ(gameState.ball.pos.z), 3, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+/**
+ * ============================================================================
+ * 8. 카메라 제어 (다이내믹 백뷰, 쿼터뷰, TV 중계뷰, 2P 좌우 분할 화면 렌더링)
+ * ============================================================================
+ */
+function updateCamerasAndRender() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const p1 = gameState.players[0];
+    const p2 = gameState.players[1];
+    const ball = gameState.ball;
+    const isMultiHuman = gameState.mode !== '1P_SINGLES' && gameState.mode !== '1P_DOUBLES';
+
+    if (isMultiHuman && gameState.camModeMulti === 'SPLIT' && gameState.status !== 'MENU') {
+        document.getElementById('split-divider').classList.remove('hidden');
+        renderer.setScissorTest(true);
+
+        renderer.setViewport(0, 0, w / 2, h);
+        renderer.setScissor(0, 0, w / 2, h);
+        camera1.aspect = (w / 2) / h;
+        camera1.updateProjectionMatrix();
+        const t1FocusX = p1 ? p1.pos.x * 0.45 : 0;
+        camera1.position.lerp(new THREE.Vector3(t1FocusX, 7.2, 19.6), 0.1);
+        camera1.lookAt(ball.pos.x * 0.35, 0.9, -2.0);
+        renderer.render(scene, camera1);
+
+        renderer.setViewport(w / 2, 0, w / 2, h);
+        renderer.setScissor(w / 2, 0, w / 2, h);
+        camera2.aspect = (w / 2) / h;
+        camera2.updateProjectionMatrix();
+        const t2FocusX = p2 ? p2.pos.x * 0.45 : 0;
+        camera2.position.lerp(new THREE.Vector3(t2FocusX, 7.2, -19.6), 0.1);
+        camera2.lookAt(ball.pos.x * 0.35, 0.9, 2.0);
+        renderer.render(scene, camera2);
+
+        renderer.setScissorTest(false);
+        return;
+    }
+
+    document.getElementById('split-divider').classList.add('hidden');
+    renderer.setViewport(0, 0, w, h);
+    camera1.aspect = w / h;
+    camera1.updateProjectionMatrix();
+
+    const activeCam = isMultiHuman ? gameState.camModeMulti : gameState.camModeSingle;
+
+    if (gameState.status === 'MENU') {
+        const t = performance.now() * 0.00025;
+        camera1.position.set(Math.sin(t) * 21, 11.5, Math.cos(t) * 21);
+        camera1.lookAt(0, 1.0, 0);
+    } else if (activeCam === 'BROADCAST') {
+        camera1.position.lerp(new THREE.Vector3(17.5, 14.2, 14.5), 0.08);
+        camera1.lookAt(0, 0.4, 0);
+    } else if (activeCam === 'TV') {
+        camera1.position.lerp(new THREE.Vector3(ball.pos.x * 0.25, 13.8, 22.8), 0.08);
+        camera1.lookAt(0, 0.5, -1.0);
+    } else {
+        const focusX = p1 ? p1.pos.x * 0.45 : 0;
+        const focusZ = p1 ? p1.pos.z : 11;
+        const targetCamX = focusX + ball.pos.x * 0.18;
+        const targetCamZ = 19.2 + Math.max(0, (focusZ - 10) * 0.4);
+        camera1.position.lerp(new THREE.Vector3(targetCamX, 8.0, targetCamZ), 0.1);
+        camera1.lookAt(ball.pos.x * 0.3, 0.85, -1.5);
+    }
+
+    renderer.render(scene, camera1);
+}
+
+let lastTime = 0;
+function animate(now = 0) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now - lastTime) / 1000 || 0.016);
+    lastTime = now;
+
+    if (gameState.status === 'PLAYING') {
+        if (gameState.phase === 'POINT_END') {
+            gameState.pointTimer -= dt;
+            if (gameState.pointTimer <= 0) {
+                setupServePosition();
+            }
+        }
+        updatePlayers(dt);
+        updateBallPhysics(dt);
+        renderMinimap();
+    }
+
+    updateCrowd(dt);
+    updateCamerasAndRender();
+}
+
+function onWindowResize() {
+    renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+/**
+ * ============================================================================
+ * 9. 키보드/마우스/터치 입력 바인딩 및 UI 이벤트 핸들러 (최대 4인 키 매핑)
+ * ============================================================================
+ */
+function getPlayerByHumanId(humanId) {
+    return gameState.players.find(p => p.isHuman && p.humanId === humanId);
+}
+
+function setupEventListeners() {
+    window.addEventListener('keydown', (e) => {
+        if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+            e.preventDefault();
+        }
+        const wasPressed = gameState.keys[e.code];
+        gameState.keys[e.code] = true;
+
+        if (gameState.status !== 'PLAYING' || wasPressed) return;
+
+        const p1 = getPlayerByHumanId(1);
+        if (p1) {
+            if (e.code === 'Space') initiatePlayerAction(p1, 'TOPSPIN');
+            else if (e.code === 'KeyE' || e.code === 'ShiftLeft') initiatePlayerAction(p1, 'SLICE');
+            else if (e.code === 'KeyQ') initiatePlayerAction(p1, 'LOB');
+        }
+
+        const p2 = getPlayerByHumanId(2);
+        if (p2) {
+            if (e.code === 'Enter' || e.code === 'NumpadEnter') initiatePlayerAction(p2, 'TOPSPIN');
+            else if (e.code === 'Period') initiatePlayerAction(p2, 'SLICE');
+            else if (e.code === 'Slash') initiatePlayerAction(p2, 'LOB');
+        }
+
+        const p3 = getPlayerByHumanId(3);
+        if (p3) {
+            if (e.code === 'KeyO') initiatePlayerAction(p3, 'TOPSPIN');
+            else if (e.code === 'KeyU') initiatePlayerAction(p3, 'SLICE');
+            else if (e.code === 'KeyP') initiatePlayerAction(p3, 'LOB');
+        }
+
+        const p4 = getPlayerByHumanId(4);
+        if (p4) {
+            if (e.code === 'KeyR') initiatePlayerAction(p4, 'TOPSPIN');
+            else if (e.code === 'KeyY') initiatePlayerAction(p4, 'SLICE');
+            else if (e.code === 'KeyV') initiatePlayerAction(p4, 'LOB');
+        }
+
+        if (e.code === 'KeyC' || e.code === 'Digit1') toggleCameraView();
+    });
+
+    window.addEventListener('keyup', (e) => {
+        gameState.keys[e.code] = false;
+    });
+
+    // 캔버스 자체를 직접 클릭했을 때만 1P 스윙/서브가 실행되도록 보장 (UI 버튼 클릭 방해 원천 차단)
+    renderer.domElement.addEventListener('mousedown', (e) => {
+        if (gameState.status !== 'PLAYING') return;
+        const p1 = getPlayerByHumanId(1);
+        if (!p1) return;
+        if (e.button === 0) initiatePlayerAction(p1, 'TOPSPIN');
+        else if (e.button === 2) initiatePlayerAction(p1, 'SLICE');
+    });
+    renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // 모바일 터치 버튼
+    document.querySelectorAll('.touch-btn').forEach(btn => {
+        const code = btn.dataset.key;
+        btn.addEventListener('touchstart', (e) => { e.preventDefault(); gameState.keys[code] = true; });
+        btn.addEventListener('touchend', (e) => { e.preventDefault(); gameState.keys[code] = false; });
+    });
+    document.querySelectorAll('.touch-shot').forEach(btn => {
+        btn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const p1 = getPlayerByHumanId(1);
+            if (p1) initiatePlayerAction(p1, btn.dataset.shot);
+        });
+    });
+
+    // 시작 메뉴: 1. 게임 모드 선택 버튼
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.mode-btn').forEach(b => {
+                b.classList.remove('border-amber-400', 'bg-amber-500/20');
+                b.classList.add('border-white/10', 'bg-slate-800/60');
+            });
+            btn.classList.remove('border-white/10', 'bg-slate-800/60');
+            btn.classList.add('border-amber-400', 'bg-amber-500/20');
+
+            gameState.mode = btn.dataset.mode;
+            const is4P = gameState.mode === '4P_DOUBLES';
+            const isMulti = gameState.mode !== '1P_SINGLES' && gameState.mode !== '1P_DOUBLES';
+
+            document.getElementById('difficulty-section').classList.toggle('hidden', is4P);
+            document.getElementById('cam-2p-section').classList.toggle('hidden', !isMulti);
+
+            rebuildPlayersForMode();
+        });
+    });
+
+    // 시작 메뉴: 2. AI 난이도 선택 버튼
+    document.querySelectorAll('.diff-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.diff-btn').forEach(b => {
+                b.className = 'diff-btn py-2.5 px-3 rounded-xl border border-white/15 bg-slate-800/70 hover:bg-slate-700 font-bold text-sm transition';
+            });
+            btn.className = 'diff-btn py-2.5 px-3 rounded-xl border-2 border-emerald-400 bg-emerald-500/20 font-bold text-sm text-emerald-300 transition';
+            gameState.difficulty = btn.dataset.diff;
+        });
+    });
+
+    // 시작 메뉴: 다인용 카메라 뷰 선택 버튼
+    document.querySelectorAll('.cam2p-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.cam2p-btn').forEach(b => {
+                b.className = 'cam2p-btn py-2 px-2.5 rounded-xl border border-white/15 bg-slate-800/70 hover:bg-slate-700 font-bold text-xs transition';
+            });
+            btn.className = 'cam2p-btn py-2 px-2.5 rounded-xl border-2 border-sky-400 bg-sky-500/20 font-bold text-xs text-sky-300 transition';
+            gameState.camModeMulti = btn.dataset.cam2p;
+        });
+    });
+
+    // 시작 메뉴: 3. 코트 표면 선택 버튼
+    document.querySelectorAll('.court-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.court-btn').forEach(b => {
+                b.className = 'court-btn p-3 rounded-xl border border-white/15 bg-slate-800/70 hover:bg-slate-700 text-center transition';
+            });
+            btn.className = 'court-btn p-3 rounded-xl border-2 border-sky-400 bg-sky-500/20 text-center transition';
+            gameState.courtType = btn.dataset.court;
+            applyCourtTheme(gameState.courtType);
+        });
+    });
+
+    // 시작 메뉴: 4. 매치 규칙 선택 버튼
+    document.querySelectorAll('.games-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.games-btn').forEach(b => {
+                b.className = 'games-btn py-2 px-3 rounded-xl border border-white/15 bg-slate-800/70 hover:bg-slate-700 font-bold text-sm transition';
+            });
+            btn.className = 'games-btn py-2 px-3 rounded-xl border-2 border-amber-400 bg-amber-500/20 font-bold text-sm text-amber-300 transition';
+            gameState.gamesToWin = parseInt(btn.dataset.games, 10);
+        });
+    });
+
+    // 경기 시작 / 일시정지 / 재시작 버튼
+    document.getElementById('btn-start-match').addEventListener('click', startNewMatch);
+    document.getElementById('btn-cam-toggle').addEventListener('click', toggleCameraView);
+    document.getElementById('btn-pause').addEventListener('click', () => {
+        if (gameState.status === 'PLAYING') {
+            gameState.status = 'PAUSED';
+            document.getElementById('pause-modal').classList.remove('hidden');
+        }
+    });
+    document.getElementById('btn-resume').addEventListener('click', () => {
+        gameState.status = 'PLAYING';
+        document.getElementById('pause-modal').classList.add('hidden');
+    });
+    document.getElementById('btn-restart').addEventListener('click', () => {
+        document.getElementById('pause-modal').classList.add('hidden');
+        startNewMatch();
+    });
+    document.getElementById('btn-rematch').addEventListener('click', () => {
+        document.getElementById('gameover-modal').classList.add('hidden');
+        startNewMatch();
+    });
+    document.getElementById('btn-main-menu').addEventListener('click', returnToMainMenu);
+    document.getElementById('btn-end-menu').addEventListener('click', returnToMainMenu);
+}
+
+function toggleCameraView() {
+    const isMultiHuman = gameState.mode !== '1P_SINGLES' && gameState.mode !== '1P_DOUBLES';
+    if (isMultiHuman) {
+        const order = ['BROADCAST', 'SPLIT', 'TV'];
+        const labels = { BROADCAST: '쿼터뷰 (전체 코트)', SPLIT: '좌우 분할 백뷰', TV: 'TV 중계 하이뷰' };
+        const next = order[(order.indexOf(gameState.camModeMulti) + 1) % order.length];
+        gameState.camModeMulti = next;
+        showFeedback(labels[next], 'text-sky-300');
+    } else {
+        const order = ['DYNAMIC', 'BROADCAST', 'TV'];
+        const labels = { DYNAMIC: '다이내믹 백뷰', BROADCAST: '쿼터뷰 시점', TV: 'TV 중계 하이뷰' };
+        const next = order[(order.indexOf(gameState.camModeSingle) + 1) % order.length];
+        gameState.camModeSingle = next;
+        showFeedback(labels[next], 'text-sky-300');
+    }
+}
+
+function startNewMatch() {
+    sound.init();
+    rebuildPlayersForMode();
+    applyCourtTheme(gameState.courtType);
+
+    gameState.score.p1 = { points: 0, games: 0, sets: 0 };
+    gameState.score.p2 = { points: 0, games: 0, sets: 0 };
+    gameState.serveRotationIdx = 0;
+    gameState.activeServerSlot = 0;
+    gameState.serverTeam = 1;
+    gameState.serveSide = 'DEUCE';
+    gameState.serveFaults = 0;
+    gameState.status = 'PLAYING';
+
+    const cpuLabel = AI_CONFIGS[gameState.difficulty].label;
+    let t1Label = 'PLAYER 1';
+    let t2Label = cpuLabel;
+
+    if (gameState.mode === '2P_SINGLES') {
+        t1Label = 'PLAYER 1';
+        t2Label = 'PLAYER 2';
+    } else if (gameState.mode === '1P_DOUBLES') {
+        t1Label = '1P + AI 파트너';
+        t2Label = `${cpuLabel} 복식조`;
+    } else if (gameState.mode === '2P_COOP_DOUBLES') {
+        t1Label = '1P + 2P 협동팀';
+        t2Label = `${cpuLabel} 복식조`;
+    } else if (gameState.mode === '4P_DOUBLES') {
+        t1Label = 'TEAM 1 (1P + 2P)';
+        t2Label = 'TEAM 2 (3P + 4P)';
+    }
+
+    document.getElementById('p1-name').textContent = t1Label;
+    document.getElementById('p2-name').textContent = t2Label;
+
+    const hasP2 = !!getPlayerByHumanId(2);
+    const hasP3 = !!getPlayerByHumanId(3);
+    const hasP4 = !!getPlayerByHumanId(4);
+
+    document.getElementById('p2-hud-panel').classList.toggle('hidden', !hasP2);
+    document.getElementById('p2-hud-label').textContent = gameState.isDoubles ? '2P (하단 파트너)' : '2P (상단)';
+    document.getElementById('p3-hud-panel').classList.toggle('hidden', !hasP3);
+    document.getElementById('p4-hud-panel').classList.toggle('hidden', !hasP4);
+
+    document.getElementById('start-screen').classList.add('hidden');
+    document.getElementById('gameover-modal').classList.add('hidden');
+    document.getElementById('hud-scoreboard').classList.remove('hidden');
+    document.getElementById('hud-minimap').classList.remove('hidden');
+    document.getElementById('hud-controls-bar').classList.remove('hidden');
+    document.getElementById('mobile-controls').classList.remove('hidden');
+
+    updateScoreboardUI();
+    drawScoreboardTexture();
+    setupServePosition();
+    showFeedback('PLAY BALL!', 'text-amber-300', '1P가 Space(또는 화면 클릭)를 눌러 서브 토스!');
+}
+
+function endMatch(winnerTeam) {
+    gameState.status = 'GAMEOVER';
+    const winnerName = document.getElementById(winnerTeam === 1 ? 'p1-name' : 'p2-name').textContent;
+    document.getElementById('winner-title').textContent = `${winnerName} 승리!`;
+    document.getElementById('final-p1-name').textContent = document.getElementById('p1-name').textContent;
+    document.getElementById('final-p2-name').textContent = document.getElementById('p2-name').textContent;
+    document.getElementById('final-p1-score').textContent = gameState.score.p1.games;
+    document.getElementById('final-p2-score').textContent = gameState.score.p2.games;
+    document.getElementById('gameover-modal').classList.remove('hidden');
+}
+
+function returnToMainMenu() {
+    gameState.status = 'MENU';
+    document.getElementById('pause-modal').classList.add('hidden');
+    document.getElementById('gameover-modal').classList.add('hidden');
+    document.getElementById('hud-scoreboard').classList.add('hidden');
+    document.getElementById('hud-minimap').classList.add('hidden');
+    document.getElementById('hud-controls-bar').classList.add('hidden');
+    document.getElementById('mobile-controls').classList.add('hidden');
+    document.getElementById('split-divider').classList.add('hidden');
+    document.getElementById('start-screen').classList.remove('hidden');
+}
+
+// DOM 및 Three.js 초기화 안전 실행
+function bootstrapGame() {
+    if (scene) return;
+    initThree();
+    setupEventListeners();
+    animate();
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootstrapGame);
+} else {
+    bootstrapGame();
+}
+</script>
+</body>
+</html>
