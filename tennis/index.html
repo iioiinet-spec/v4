@@ -703,6 +703,7 @@ const gameState = {
 let scene, renderer, camera1, camera2;
 let courtMesh, outerCourtMesh, netMesh;
 let crowdState = null, scoreboardCanvas = null, scoreboardTex = null;
+let roofGroup = null, ROOF_Y = 11.08;
 let ballMesh, ballShadowMesh, bounceMarkerMesh, landingTargetMesh;
 let trailLine, trailGeometry;
 const MAX_TRAIL_POINTS = 35;
@@ -1230,6 +1231,12 @@ function buildStadiumAndCourt() {
        ====================================================================== */
     const roofMat = new THREE.MeshStandardMaterial({ color: 0x101c30, roughness: 0.9, side: THREE.DoubleSide });
     const roofY = ROWS * RRISE + 4.6;
+    ROOF_Y = roofY;
+
+    /* 지붕과 기둥은 한 그룹으로 묶어 시점에 따라 통째로 끈다 */
+    roofGroup = new THREE.Group();
+    scene.add(roofGroup);
+
     STANDS.forEach(function (st) {
         standXf.position.copy(st.pos);
         standXf.rotation.set(0, st.rot, 0);
@@ -1238,14 +1245,14 @@ function buildStadiumAndCourt() {
         const canopy = new THREE.Mesh(new THREE.BoxGeometry(ROWS * RDEPTH + 1.6, 0.26, st.len), roofMat);
         canopy.position.set(ROWS * RDEPTH / 2 + 0.4, roofY, 0);
         canopy.applyMatrix4(standXf.matrix);
-        scene.add(canopy);
+        roofGroup.add(canopy);
 
         const pillarMat = new THREE.MeshStandardMaterial({ color: 0x22304a, roughness: 0.8, metalness: 0.2 });
         for (let k = -1; k <= 1; k++) {
             const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, roofY, 8), pillarMat);
             pil.position.set(ROWS * RDEPTH + 0.6, roofY / 2, k * st.len * 0.34);
             pil.applyMatrix4(standXf.matrix);
-            scene.add(pil);
+            roofGroup.add(pil);
         }
     });
 
@@ -1495,6 +1502,17 @@ function updateCrowd(dt) {
 
 function cheerCrowd(amount) {
     if (crowdState) crowdState.cheer = Math.min(1.25, crowdState.cheer + (amount || 1.0));
+}
+
+/* 카메라가 지붕 높이 위로 올라가는 시점(쿼터뷰 · TV 하이뷰 · 메뉴 선회)에서는
+   지붕과 기둥을 감춰 밤하늘이 그대로 보이게 한다 */
+function updateRoofVisibility(activeCam, camY) {
+    if (!roofGroup) return;
+    /* 코트 뒤 낮은 시점에서만 지붕을 세운다.
+       시점 전환 직후 카메라가 아직 지붕 높이 위에 있으면 그동안도 감춰 둔다. */
+    const lowView = (activeCam === 'DYNAMIC' || activeCam === 'SPLIT');
+    const show = lowView && camY < ROOF_Y - 0.8;
+    if (roofGroup.visible !== show) roofGroup.visible = show;
 }
 
 
@@ -3017,6 +3035,10 @@ function updateCamerasAndRender() {
     const p2 = gameState.players[1];
     const ball = gameState.ball;
     const isMultiHuman = gameState.mode !== '1P_SINGLES' && gameState.mode !== '1P_DOUBLES';
+    updateRoofVisibility(gameState.status === 'MENU'
+        ? 'MENU'
+        : (isMultiHuman ? gameState.camModeMulti : gameState.camModeSingle),
+        camera1.position.y);
 
     if (isMultiHuman && gameState.camModeMulti === 'SPLIT' && gameState.status !== 'MENU') {
         document.getElementById('split-divider').classList.remove('hidden');
@@ -3056,11 +3078,11 @@ function updateCamerasAndRender() {
         camera1.position.set(Math.sin(t) * 21, 11.5, Math.cos(t) * 21);
         camera1.lookAt(0, 1.0, 0);
     } else if (activeCam === 'BROADCAST') {
-        camera1.position.lerp(new THREE.Vector3(17.5, 14.2, 14.5), 0.08);
-        camera1.lookAt(0, 0.4, 0);
+        camera1.position.lerp(new THREE.Vector3(24.0, 17.0, 22.0), 0.08);
+        camera1.lookAt(0, 2.5, 0);
     } else if (activeCam === 'TV') {
-        camera1.position.lerp(new THREE.Vector3(ball.pos.x * 0.25, 13.8, 22.8), 0.08);
-        camera1.lookAt(0, 0.5, -1.0);
+        camera1.position.lerp(new THREE.Vector3(ball.pos.x * 0.25, 15.5, 27.0), 0.08);
+        camera1.lookAt(0, 2.7, -1.0);
     } else {
         const focusX = p1 ? p1.pos.x * 0.45 : 0;
         const focusZ = p1 ? p1.pos.z : 11;
