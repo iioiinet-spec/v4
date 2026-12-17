@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>선생님 몰래 춤추기!</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            background-color: #fde68a;
+            font-family: 'Jua', sans-serif;
+            touch-action: none;
+            overscroll-behavior: none;
+        }
+
+        body {
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: env(safe-area-inset-bottom);
+            padding-left: env(safe-area-inset-left);
+            padding-right: env(safe-area-inset-right);
+        }
+
+        /* 댄스 버튼 3D 효과 */
+        .dance-btn {
+            box-shadow: 0 8px 0 #be123c, 0 12px 20px rgba(190, 18, 60, 0.35);
+            transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.1s ease;
+            touch-action: none;
+        }
+
+        .dance-btn:active,
+        .dance-btn.active {
+            transform: translateY(6px);
+            box-shadow: 0 2px 0 #be123c, 0 4px 10px rgba(190, 18, 60, 0.3);
+            background: linear-gradient(to bottom, #fb7185, #e11d48);
+        }
+
+        /* 학생 춤추는 애니메이션 */
+        @keyframes studentDance {
+            0%, 100% { transform: translateY(0) rotate(-6deg) scale(1.03); }
+            50% { transform: translateY(-10px) rotate(6deg) scale(1.06); }
+        }
+
+        @keyframes armWaveLeft {
+            0%, 100% { transform: rotate(-40deg); }
+            50% { transform: rotate(25deg); }
+        }
+
+        @keyframes armWaveRight {
+            0%, 100% { transform: rotate(40deg); }
+            50% { transform: rotate(-25deg); }
+        }
+
+        .dancing #student-body-group {
+            animation: studentDance 0.28s infinite ease-in-out;
+            transform-origin: center bottom;
+        }
+
+        .dancing #student-arm-left {
+            animation: armWaveLeft 0.28s infinite ease-in-out;
+            transform-origin: 42px 72px;
+        }
+
+        .dancing #student-arm-right {
+            animation: armWaveRight 0.28s infinite ease-in-out;
+            transform-origin: 78px 72px;
+        }
+
+        /* 선생님 판서 움직임 */
+        @keyframes teacherWrite {
+            0%, 100% { transform: translateX(0) rotate(0deg); }
+            50% { transform: translateX(4px) rotate(2deg); }
+        }
+
+        .teacher-safe #teacher-svg {
+            animation: teacherWrite 0.6s infinite ease-in-out;
+        }
+
+        /* 경고 아이콘 펄스 */
+        @keyframes warnPop {
+            0%, 100% { transform: translate(-50%, 0) scale(1); }
+            50% { transform: translate(-50%, -6px) scale(1.18); }
+        }
+
+        .warn-pop {
+            animation: warnPop 0.3s infinite ease-in-out;
+        }
+
+        /* 위험 빨간 테두리 점멸 */
+        @keyframes dangerBorder {
+            0%, 100% { opacity: 0.9; box-shadow: inset 0 0 0 10px rgba(239, 68, 68, 0.9), inset 0 0 40px rgba(239, 68, 68, 0.65); }
+            50% { opacity: 0.45; box-shadow: inset 0 0 0 6px rgba(220, 38, 38, 0.6), inset 0 0 25px rgba(220, 38, 38, 0.35); }
+        }
+
+        .danger-active {
+            display: block !important;
+            animation: dangerBorder 0.35s infinite ease-in-out;
+        }
+
+        /* 음표 파티클 */
+        @keyframes floatNote {
+            0% {
+                opacity: 1;
+                transform: translate(0, 0) scale(0.8) rotate(-10deg);
+            }
+            100% {
+                opacity: 0;
+                transform: translate(var(--dx, 20px), -90px) scale(1.35) rotate(20deg);
+            }
+        }
+
+        .music-note {
+            position: absolute;
+            pointer-events: none;
+            font-size: 1.5rem;
+            font-weight: bold;
+            animation: floatNote 0.85s ease-out forwards;
+            z-index: 30;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        /* 오버레이 및 버튼 최상위 우선순위 보장 */
+        #start-screen, #gameover-screen {
+            z-index: 9999;
+        }
+
+        #start-btn, #retry-btn {
+            position: relative;
+            z-index: 10000;
+            pointer-events: auto;
+            touch-action: manipulation;
+        }
+
+        .pointer-events-none {
+            pointer-events: none !important;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center bg-amber-100">
+
+    <!-- 전체 게임 컨테이너 -->
+    <div id="game-container" class="relative w-full h-full max-w-2xl mx-auto flex flex-col overflow-hidden shadow-2xl bg-amber-50 sm:h-[95dvh] sm:rounded-3xl border-0 sm:border-4 border-amber-700/30">
+
+        <!-- 위험 시 빨간 테두리 점멸 오버레이 -->
+        <div id="danger-overlay" class="hidden absolute inset-0 z-40 pointer-events-none rounded-none sm:rounded-3xl"></div>
+
+        <!-- 상단 상태 바 -->
+        <header class="relative z-20 flex items-center justify-between px-3 py-2 sm:px-4 sm:py-2.5 bg-amber-200/95 border-b-4 border-amber-400">
+            <div class="flex items-center gap-2 sm:gap-3">
+                <div class="bg-white/90 border-2 border-amber-500 rounded-xl px-2.5 py-1 shadow-sm flex items-center gap-1.5">
+                    <span class="text-xs sm:text-sm text-amber-700">점수</span>
+                    <span id="score-display" class="text-lg sm:text-xl text-rose-600 font-bold min-w-[2.5rem] text-right">0</span>
+                </div>
+                <div class="bg-white/90 border-2 border-amber-500 rounded-xl px-2.5 py-1 shadow-sm flex items-center gap-1.5">
+                    <span class="text-xs sm:text-sm text-amber-700">콤보</span>
+                    <span id="combo-display" class="text-lg sm:text-xl text-orange-500 font-bold">0</span>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <div class="hidden sm:flex bg-white/90 border-2 border-amber-500 rounded-xl px-2.5 py-1 shadow-sm items-center gap-1.5">
+                    <span class="text-xs text-amber-700">최고</span>
+                    <span id="best-display" class="text-lg text-emerald-600 font-bold">0</span>
+                </div>
+                <button id="mute-btn" type="button" aria-label="음소거 토글" class="bg-white/90 hover:bg-white border-2 border-amber-500 rounded-xl px-2.5 py-1 text-lg shadow-sm active:scale-95 transition">
+                    🔊
+                </button>
+            </div>
+        </header>
+
+        <!-- 교실 메인 영역 -->
+        <main class="relative flex-1 w-full flex flex-col justify-between overflow-hidden bg-gradient-to-b from-amber-50 via-orange-50/70 to-amber-200/80">
+
+            <!-- 벽면 장식: 창문 / 시계 / 태극기 / 급훈 -->
+            <div class="relative w-full pt-2 px-3 flex items-start justify-between pointer-events-none z-10">
+                <!-- 왼쪽 창문 -->
+                <div class="w-16 sm:w-20 h-20 sm:h-24 bg-sky-200 border-4 border-amber-700/60 rounded-lg shadow-inner overflow-hidden relative flex-shrink-0">
+                    <div class="absolute inset-x-0 top-1/2 h-1 bg-amber-700/60"></div>
+                    <div class="absolute inset-y-0 left-1/2 w-1 bg-amber-700/60"></div>
+                    <div class="absolute top-2 left-2 w-5 h-3 bg-white/70 rounded-full"></div>
+                    <div class="absolute bottom-3 right-2 w-7 h-3 bg-white/60 rounded-full"></div>
+                </div>
+
+                <!-- 중앙 상단: 태극기 + 급훈 -->
+                <div class="flex flex-col items-center gap-1 mx-2">
+                    <!-- 간단한 태극기 SVG -->
+                    <div class="w-14 sm:w-16 h-9 sm:h-10 bg-white border border-gray-300 shadow-sm rounded-sm flex items-center justify-center">
+                        <svg viewBox="0 0 90 60" class="w-full h-full">
+                            <rect width="90" height="60" fill="#ffffff"/>
+                            <g transform="translate(45,30) rotate(-33)">
+                                <path d="M-13,0 A13,13 0 0,1 13,0 A6.5,6.5 0 0,1 0,0 A6.5,6.5 0 0,0 -13,0 Z" fill="#CD2E3A"/>
+                                <path d="M13,0 A13,13 0 0,1 -13,0 A6.5,6.5 0 0,1 0,0 A6.5,6.5 0 0,0 13,0 Z" fill="#0047A0"/>
+                            </g>
+                            <!-- 건곤감리 약식 -->
+                            <g stroke="#111827" stroke-width="2">
+                                <line x1="16" y1="12" x2="26" y2="6"/>
+                                <line x1="18" y1="15" x2="28" y2="9"/>
+                                <line x1="20" y1="18" x2="30" y2="12"/>
+                                <line x1="64" y1="6" x2="74" y2="12"/>
+                                <line x1="62" y1="9" x2="72" y2="15"/>
+                                <line x1="60" y1="12" x2="70" y2="18"/>
+                                <line x1="16" y1="48" x2="26" y2="54"/>
+                                <line x1="18" y1="45" x2="28" y2="51"/>
+                                <line x1="20" y1="42" x2="30" y2="48"/>
+                                <line x1="64" y1="54" x2="74" y2="48"/>
+                                <line x1="62" y1="51" x2="72" y2="45"/>
+                                <line x1="60" y1="48" x2="70" y2="42"/>
+                            </g>
+                        </svg>
+                    </div>
+                    <!-- 급훈 -->
+                    <div class="bg-amber-50 border-2 border-amber-700/60 rounded-md px-3 py-0.5 text-xs sm:text-sm text-amber-900 shadow-sm whitespace-nowrap">
+                        급훈: 서로 돕고 바르게!
+                    </div>
+                </div>
+
+                <!-- 오른쪽 벽시계 -->
+                <div class="w-12 sm:w-14 h-12 sm:h-14 rounded-full bg-white border-4 border-amber-800 shadow flex items-center justify-center relative flex-shrink-0">
+                    <div class="absolute w-1 h-3.5 bg-gray-800 rounded-full origin-bottom bottom-1/2 rotate-45"></div>
+                    <div class="absolute w-0.5 h-4.5 bg-rose-600 rounded-full origin-bottom bottom-1/2 -rotate-12"></div>
+                    <div class="w-2 h-2 bg-amber-800 rounded-full z-10"></div>
+                </div>
+            </div>
+
+            <!-- 칠판 & 선생님 영역 -->
+            <div class="relative w-full px-3 sm:px-6 flex flex-col items-center mt-1">
+                <!-- 상태 배지 -->
+                <div id="status-badge" class="mb-1.5 px-4 py-1 rounded-full bg-emerald-500 text-white text-sm sm:text-base shadow-md transition-colors duration-150">
+                    칠판 보는 중 (춤춰도 돼요!)
+                </div>
+
+                <!-- 초록 칠판 -->
+                <div class="relative w-full h-36 sm:h-44 bg-emerald-800 border-8 border-amber-700 rounded-xl shadow-lg flex items-center justify-center overflow-hidden">
+                    <!-- 칠판 분필 글씨 -->
+                    <div class="absolute inset-0 p-3 flex flex-col justify-between pointer-events-none opacity-80">
+                        <div class="flex justify-between text-white/80 text-xs sm:text-sm">
+                            <span>12월 17일 목요일</span>
+                            <span>1교시 수학</span>
+                        </div>
+                        <div class="text-white/75 text-sm sm:text-lg text-center tracking-wider">
+                            분수의 덧셈과 뺄셈 ✏️
+                        </div>
+                        <div class="h-1"></div>
+                    </div>
+
+                    <!-- 칠판 아래 분필 받침대 -->
+                    <div class="absolute bottom-0 inset-x-0 h-2.5 bg-amber-800 flex items-center justify-end px-4 gap-2 pointer-events-none">
+                        <div class="w-5 h-1.5 bg-white rounded-sm"></div>
+                        <div class="w-5 h-1.5 bg-yellow-200 rounded-sm"></div>
+                        <div class="w-8 h-2 bg-amber-500 rounded-sm -mt-1"></div>
+                    </div>
+
+                    <!-- 선생님 캐릭터 컨테이너 -->
+                    <div id="teacher-container" class="teacher-safe relative z-10 mt-5 flex flex-col items-center">
+                        <!-- 경고 아이콘 (!) -->
+                        <div id="warning-icon" class="hidden absolute -top-9 left-1/2 -translate-x-1/2 bg-amber-400 text-red-700 border-2 border-red-600 rounded-full w-10 h-10 flex items-center justify-center text-2xl font-bold shadow-lg warn-pop pointer-events-none">
+                            !
+                        </div>
+
+                        <svg id="teacher-svg" viewBox="0 0 120 130" class="w-24 h-28 sm:w-28 sm:h-32 drop-shadow-md">
+                            <!-- 뒷모습 (SAFE) -->
+                            <g id="teacher-back">
+                                <!-- 머리카락 -->
+                                <ellipse cx="60" cy="36" rx="22" ry="20" fill="#292524"/>
+                                <path d="M38 36 Q38 56 46 60 L74 60 Q82 56 82 36 Z" fill="#292524"/>
+                                <!-- 몸통 (자켓) -->
+                                <path d="M30 125 L36 68 Q60 60 84 68 L90 125 Z" fill="#334155"/>
+                                <path d="M46 66 L60 76 L74 66" fill="none" stroke="#e2e8f0" stroke-width="3"/>
+                                <!-- 판서하는 오른팔 -->
+                                <path d="M80 72 Q96 58 98 42" fill="none" stroke="#334155" stroke-width="11" stroke-linecap="round"/>
+                                <circle cx="98" cy="40" r="6" fill="#fed7aa"/>
+                                <line x1="98" y1="40" x2="105" y2="30" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
+                            </g>
+
+                            <!-- 경고 (WARNING: 살짝 고개 돌림) -->
+                            <g id="teacher-warn" class="hidden">
+                                <ellipse cx="60" cy="36" rx="22" ry="20" fill="#292524"/>
+                                <circle cx="67" cy="38" r="14" fill="#fed7aa"/>
+                                <!-- 흘겨보는 눈 -->
+                                <circle cx="71" cy="36" r="2.5" fill="#111827"/>
+                                <path d="M64 31 L76 32" stroke="#111827" stroke-width="2.5" stroke-linecap="round"/>
+                                <!-- 몸통 -->
+                                <path d="M30 125 L36 68 Q60 60 84 68 L90 125 Z" fill="#334155"/>
+                            </g>
+
+                            <!-- 앞모습 화난 표정 (DANGER) -->
+                            <g id="teacher-front" class="hidden">
+                                <!-- 머리카락 -->
+                                <ellipse cx="60" cy="30" rx="23" ry="18" fill="#292524"/>
+                                <!-- 얼굴 -->
+                                <circle cx="60" cy="38" r="18" fill="#fed7aa"/>
+                                <!-- 안경 -->
+                                <rect x="44" y="33" width="13" height="9" rx="2" fill="rgba(255,255,255,0.4)" stroke="#1e293b" stroke-width="2"/>
+                                <rect x="63" y="33" width="13" height="9" rx="2" fill="rgba(255,255,255,0.4)" stroke="#1e293b" stroke-width="2"/>
+                                <line x1="57" y1="37" x2="63" y2="37" stroke="#1e293b" stroke-width="2"/>
+                                <!-- 매서운 눈 & 눈썹 -->
+                                <circle cx="50.5" cy="37.5" r="2.5" fill="#dc2626"/>
+                                <circle cx="69.5" cy="37.5" r="2.5" fill="#dc2626"/>
+                                <path d="M43 28 L57 32" stroke="#111827" stroke-width="3" stroke-linecap="round"/>
+                                <path d="M77 28 L63 32" stroke="#111827" stroke-width="3" stroke-linecap="round"/>
+                                <!-- 화난 입 -->
+                                <path d="M53 48 Q60 44 67 48" fill="none" stroke="#991b1b" stroke-width="3" stroke-linecap="round"/>
+                                <!-- 몸통 -->
+                                <path d="M30 125 L36 68 Q60 60 84 68 L90 125 Z" fill="#334155"/>
+                                <polygon points="56,66 64,66 62,88 60,92 58,88" fill="#dc2626"/>
+                                <!-- 허리에 손 -->
+                                <path d="M37 74 Q22 88 35 104" fill="none" stroke="#334155" stroke-width="10" stroke-linecap="round"/>
+                                <path d="M83 74 Q98 88 85 104" fill="none" stroke="#334155" stroke-width="10" stroke-linecap="round"/>
+                            </g>
+                        </svg>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 교실 바닥 & 학생 책걸상 영역 -->
+            <div class="relative flex-1 flex flex-col items-center justify-end pb-3 sm:pb-5">
+                <!-- 파티클 생성 컨테이너 -->
+                <div id="particle-layer" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+
+                <!-- 교실 나무 바닥선 -->
+                <div class="absolute bottom-0 inset-x-0 h-20 bg-amber-300/60 border-t-2 border-amber-400/70 pointer-events-none"></div>
+
+                <!-- 주인공 학생 & 책상 -->
+                <div id="student-wrapper" class="relative z-10 flex flex-col items-center">
+                    <svg id="student-svg" viewBox="0 0 120 120" class="w-28 h-28 sm:w-32 sm:h-32 drop-shadow-md">
+                        <g id="student-body-group">
+                            <!-- 왼팔 -->
+                            <path id="student-arm-left" d="M42 72 L24 88" fill="none" stroke="#3b82f6" stroke-width="10" stroke-linecap="round"/>
+                            <!-- 오른팔 -->
+                            <path id="student-arm-right" d="M78 72 L96 88" fill="none" stroke="#3b82f6" stroke-width="10" stroke-linecap="round"/>
+                            <!-- 몸통 (티셔츠) -->
+                            <rect x="40" y="64" width="40" height="44" rx="12" fill="#3b82f6"/>
+                            <path d="M52 64 Q60 72 68 64" fill="#fed7aa"/>
+                            <!-- 얼굴 -->
+                            <circle cx="60" cy="40" r="21" fill="#fed7aa"/>
+                            <!-- 머리카락 -->
+                            <path d="M39 38 Q42 15 60 15 Q78 15 81 38 Q74 28 60 28 Q46 28 39 38 Z" fill="#1c1917"/>
+                            <!-- 볼터치 -->
+                            <circle cx="47" cy="45" r="3.5" fill="#fb7185" opacity="0.5"/>
+                            <circle cx="73" cy="45" r="3.5" fill="#fb7185" opacity="0.5"/>
+
+                            <!-- 표정: 공부하는 척 (기본) -->
+                            <g id="face-study">
+                                <circle cx="52" cy="40" r="2.5" fill="#111827"/>
+                                <circle cx="68" cy="40" r="2.5" fill="#111827"/>
+                                <path d="M55 48 L65 48" stroke="#111827" stroke-width="2.5" stroke-linecap="round"/>
+                            </g>
+
+                            <!-- 표정: 신나게 춤추는 중 -->
+                            <g id="face-dance" class="hidden">
+                                <path d="M47 40 Q52 34 57 40" fill="none" stroke="#111827" stroke-width="2.5" stroke-linecap="round"/>
+                                <path d="M63 40 Q68 34 73 40" fill="none" stroke="#111827" stroke-width="2.5" stroke-linecap="round"/>
+                                <path d="M53 46 Q60 56 67 46 Z" fill="#e11d48"/>
+                            </g>
+
+                            <!-- 표정: 들켜서 당황 -->
+                            <g id="face-caught" class="hidden">
+                                <circle cx="51" cy="39" r="3.5" fill="#ffffff" stroke="#111827" stroke-width="2"/>
+                                <circle cx="51" cy="39" r="1.5" fill="#111827"/>
+                                <circle cx="69" cy="39" r="3.5" fill="#ffffff" stroke="#111827" stroke-width="2"/>
+                                <circle cx="69" cy="39" r="1.5" fill="#111827"/>
+                                <ellipse cx="60" cy="50" rx="5" ry="6" fill="#991b1b"/>
+                                <!-- 땀방울 -->
+                                <path d="M80 28 Q84 35 80 39 Q76 35 80 28 Z" fill="#38bdf8"/>
+                            </g>
+                        </g>
+                    </svg>
+
+                    <!-- 나무 책상 & 펼쳐진 교과서 -->
+                    <div class="relative -mt-6 w-40 sm:w-48 h-12 bg-amber-600 border-4 border-amber-800 rounded-lg shadow-lg flex items-center justify-center">
+                        <!-- 교과서 -->
+                        <div class="w-16 h-6 bg-white border-2 border-sky-500 rounded-sm -mt-7 shadow-sm flex items-center justify-around px-1">
+                            <div class="w-5 h-0.5 bg-gray-400"></div>
+                            <div class="w-5 h-0.5 bg-gray-400"></div>
+                        </div>
+                        <span class="absolute bottom-1 text-[10px] text-amber-200/80">내 자리</span>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- 하단 조작 패널 (스마트폰 엄지손가락 최적화) -->
+        <footer class="relative z-20 bg-amber-200 border-t-4 border-amber-400 px-3 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] sm:p-4 flex flex-col items-center gap-1.5">
+            <button id="dance-btn" type="button" class="dance-btn w-full max-w-md py-5 sm:py-5 rounded-2xl bg-gradient-to-b from-rose-400 to-rose-600 text-white text-2xl sm:text-3xl font-bold tracking-wide flex items-center justify-center gap-3 cursor-pointer">
+                <span>💃</span>
+                <span>꾹 눌러서 춤추기!</span>
+                <span>🕺</span>
+            </button>
+            <p class="text-xs sm:text-sm text-amber-800/90 pointer-events-none">
+                PC: 스페이스바 꾹 누르기 · 스마트폰: 빨간 버튼 꾹 누르기
+            </p>
+        </footer>
+
+        <!-- 시작 화면 오버레이 -->
+        <div id="start-screen" class="absolute inset-0 bg-amber-950/65 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="bg-amber-50 border-4 border-amber-600 rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center shadow-2xl flex flex-col items-center gap-4">
+                <div class="text-5xl animate-bounce">🕺</div>
+                <h1 class="text-3xl sm:text-4xl text-amber-900 font-bold leading-tight">
+                    선생님 몰래<br><span class="text-rose-600">춤추기!</span>
+                </h1>
+                <div class="bg-white/80 rounded-2xl p-3.5 text-sm sm:text-base text-amber-900 border-2 border-amber-300 space-y-1.5 text-left w-full">
+                    <p>✅ <b>칠판 볼 때</b>: 버튼을 꾹 눌러 춤추세요!</p>
+                    <p>⚠️ <b>! 표시가 뜨면</b>: 즉시 손을 떼고 공부하는 척!</p>
+                    <p>❌ <b>뒤돌아볼 때</b>: 춤추다 들키면 게임 오버!</p>
+                </div>
+                <button id="start-btn" type="button" class="w-full py-4 rounded-2xl bg-gradient-to-b from-emerald-400 to-emerald-600 text-white text-2xl font-bold shadow-[0_6px_0_#047857] active:translate-y-1 active:shadow-[0_2px_0_#047857] transition cursor-pointer">
+                    게임 시작하기!
+                </button>
+            </div>
+        </div>
+
+        <!-- 게임 오버 오버레이 -->
+        <div id="gameover-screen" class="hidden absolute inset-0 bg-rose-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="bg-amber-50 border-4 border-rose-500 rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center shadow-2xl flex flex-col items-center gap-4">
+                <div class="text-5xl">😱</div>
+                <h2 class="text-3xl sm:text-4xl text-rose-600 font-bold">들켜버렸다!</h2>
+                <p class="text-base text-amber-900">"거기 뒤에! 수업 시간에 춤을 춰?!"</p>
+
+                <div class="w-full bg-white rounded-2xl p-4 border-2 border-amber-300 grid grid-cols-3 gap-2">
+                    <div class="flex flex-col">
+                        <span class="text-xs text-gray-500">이번 점수</span>
+                        <span id="final-score" class="text-xl text-rose-600 font-bold">0</span>
+                    </div>
+                    <div class="flex flex-col border-x border-amber-200">
+                        <span class="text-xs text-gray-500">최고 점수</span>
+                        <span id="final-best" class="text-xl text-emerald-600 font-bold">0</span>
+                    </div>
+                    <div class="flex flex-col">
+                        <span class="text-xs text-gray-500">최대 콤보</span>
+                        <span id="final-combo" class="text-xl text-orange-500 font-bold">0</span>
+                    </div>
+                </div>
+
+                <button id="retry-btn" type="button" class="w-full py-4 rounded-2xl bg-gradient-to-b from-rose-400 to-rose-600 text-white text-2xl font-bold shadow-[0_6px_0_#be123c] active:translate-y-1 active:shadow-[0_2px_0_#be123c] transition cursor-pointer">
+                    다시 시작하기!
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================
+        // 1. 게임 상태 및 타이머 관리
+        // =========================
+        const State = {
+            IDLE: 'IDLE',
+            SAFE: 'SAFE',
+            WARNING: 'WARNING',
+            DANGER: 'DANGER',
+            GAMEOVER: 'GAMEOVER'
+        };
+
+        let gameState = State.IDLE;
+        let score = 0;
+        let combo = 0;
+        let maxCombo = 0;
+        let bestScore = 0;
+        try {
+            bestScore = parseInt(localStorage.getItem('stealth_dance_best') || '0', 10) || 0;
+        } catch (e) {
+            bestScore = 0;
+        }
+
+        let isDancing = false;
+        let isMuted = false;
+        let holdLocked = false; // 게임 오버 직전 누르고 있던 입력이 재시작 직후 다시 게임 오버를 유발하지 않도록 잠금
+        let beatStep = 0;
+
+        // 모든 타이머를 한곳에서 확실히 해제하기 위한 변수/배열
+        let stateTimer = null;
+        let scoreTimer = null;
+        let musicTimer = null;
+        let gameOverTimer = null;
+        let allTimers = [];
+
+        function trackTimeout(fn, delay) {
+            const id = setTimeout(() => {
+                allTimers = allTimers.filter(t => t !== id);
+                fn();
+            }, delay);
+            allTimers.push(id);
+            return id;
+        }
+
+        function clearAllTimers() {
+            if (stateTimer) { clearTimeout(stateTimer); stateTimer = null; }
+            if (gameOverTimer) { clearTimeout(gameOverTimer); gameOverTimer = null; }
+            if (scoreTimer) { clearInterval(scoreTimer); scoreTimer = null; }
+            if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
+            allTimers.forEach(id => clearTimeout(id));
+            allTimers = [];
+        }
+
+        // DOM 요소 참조
+        const els = {
+            score: document.getElementById('score-display'),
+            combo: document.getElementById('combo-display'),
+            best: document.getElementById('best-display'),
+            finalScore: document.getElementById('final-score'),
+            finalBest: document.getElementById('final-best'),
+            finalCombo: document.getElementById('final-combo'),
+            statusBadge: document.getElementById('status-badge'),
+            dangerOverlay: document.getElementById('danger-overlay'),
+            teacherContainer: document.getElementById('teacher-container'),
+            teacherBack: document.getElementById('teacher-back'),
+            teacherWarn: document.getElementById('teacher-warn'),
+            teacherFront: document.getElementById('teacher-front'),
+            warningIcon: document.getElementById('warning-icon'),
+            studentWrapper: document.getElementById('student-wrapper'),
+            faceStudy: document.getElementById('face-study'),
+            faceDance: document.getElementById('face-dance'),
+            faceCaught: document.getElementById('face-caught'),
+            particleLayer: document.getElementById('particle-layer'),
+            danceBtn: document.getElementById('dance-btn'),
+            startScreen: document.getElementById('start-screen'),
+            gameoverScreen: document.getElementById('gameover-screen'),
+            startBtn: document.getElementById('start-btn'),
+            retryBtn: document.getElementById('retry-btn'),
+            muteBtn: document.getElementById('mute-btn'),
+            gameContainer: document.getElementById('game-container')
+        };
+
+        els.best.textContent = bestScore;
+
+        // =========================
+        // 2. Web Audio API (8비트 사운드)
+        // =========================
+        let audioCtx = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) {
+                    audioCtx = new AudioContextClass();
+                }
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+        }
+
+        function playTone(freq, duration, type = 'square', volume = 0.08) {
+            if (isMuted || !audioCtx) return;
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            } catch (e) {}
+        }
+
+        function playDanceBeat() {
+            if (isMuted || !audioCtx || !isDancing) return;
+            const melody = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880, 783.99];
+            const note = melody[beatStep % melody.length];
+            playTone(note, 0.11, 'square', 0.055);
+            if (beatStep % 2 === 0) {
+                playTone(130.81, 0.12, 'triangle', 0.1);
+            }
+            beatStep++;
+        }
+
+        function playWarningSound() {
+            playTone(880, 0.12, 'sawtooth', 0.09);
+            trackTimeout(() => playTone(1046.5, 0.15, 'sawtooth', 0.09), 110);
+        }
+
+        function playTurnSound() {
+            playTone(220, 0.18, 'sawtooth', 0.11);
+        }
+
+        function playCaughtSound() {
+            playTone(320, 0.18, 'sawtooth', 0.14);
+            trackTimeout(() => playTone(220, 0.2, 'sawtooth', 0.14), 140);
+            trackTimeout(() => playTone(140, 0.35, 'sawtooth', 0.16), 280);
+        }
+
+        function triggerVibrate(pattern) {
+            if (navigator.vibrate) {
+                try { navigator.vibrate(pattern); } catch (e) {}
+            }
+        }
+
+        // =========================
+        // 3. UI 업데이트 및 파티클
+        // =========================
+        function updateStatusUI(state) {
+            els.teacherBack.classList.add('hidden');
+            els.teacherWarn.classList.add('hidden');
+            els.teacherFront.classList.add('hidden');
+            els.warningIcon.classList.add('hidden');
+            els.dangerOverlay.classList.remove('danger-active');
+            els.teacherContainer.classList.remove('teacher-safe');
+
+            if (state === State.SAFE) {
+                els.teacherBack.classList.remove('hidden');
+                els.teacherContainer.classList.add('teacher-safe');
+                els.statusBadge.textContent = '칠판 보는 중 (춤춰도 돼요!)';
+                els.statusBadge.className = 'mb-1.5 px-4 py-1 rounded-full bg-emerald-500 text-white text-sm sm:text-base shadow-md transition-colors duration-150';
+            } else if (state === State.WARNING) {
+                els.teacherWarn.classList.remove('hidden');
+                els.warningIcon.classList.remove('hidden');
+                els.statusBadge.textContent = '어?! 손 떼세요! (주의!)';
+                els.statusBadge.className = 'mb-1.5 px-4 py-1 rounded-full bg-amber-500 text-white text-sm sm:text-base shadow-md transition-colors duration-150';
+            } else if (state === State.DANGER) {
+                els.teacherFront.classList.remove('hidden');
+                els.dangerOverlay.classList.add('danger-active');
+                els.statusBadge.textContent = '선생님이 보고 있어요! (정지!)';
+                els.statusBadge.className = 'mb-1.5 px-4 py-1 rounded-full bg-rose-600 text-white text-sm sm:text-base shadow-md transition-colors duration-150';
+            } else if (state === State.GAMEOVER) {
+                els.teacherFront.classList.remove('hidden');
+                els.dangerOverlay.classList.add('danger-active');
+                els.statusBadge.textContent = '들켰다! 게임 오버!';
+                els.statusBadge.className = 'mb-1.5 px-4 py-1 rounded-full bg-red-800 text-white text-sm sm:text-base shadow-md';
+            }
+        }
+
+        function updateStudentPose() {
+            els.faceStudy.classList.add('hidden');
+            els.faceDance.classList.add('hidden');
+            els.faceCaught.classList.add('hidden');
+            els.studentWrapper.classList.remove('dancing');
+
+            if (gameState === State.GAMEOVER) {
+                els.faceCaught.classList.remove('hidden');
+            } else if (isDancing) {
+                els.faceDance.classList.remove('hidden');
+                els.studentWrapper.classList.add('dancing');
+            } else {
+                els.faceStudy.classList.remove('hidden');
+            }
+        }
+
+        function spawnNoteParticle() {
+            const notes = ['♪', '♫', '♬', '🎵', '✨'];
+            const colors = ['text-rose-500', 'text-amber-500', 'text-sky-500', 'text-purple-500', 'text-emerald-500'];
+            const el = document.createElement('span');
+            el.className = `music-note ${colors[Math.floor(Math.random() * colors.length)]}`;
+            el.textContent = notes[Math.floor(Math.random() * notes.length)];
+            const left = 32 + Math.random() * 36;
+            const bottom = 26 + Math.random() * 14;
+            const dx = (Math.random() - 0.5) * 80;
+            el.style.left = `${left}%`;
+            el.style.bottom = `${bottom}%`;
+            el.style.setProperty('--dx', `${dx}px`);
+            els.particleLayer.appendChild(el);
+            trackTimeout(() => {
+                if (el.parentNode) el.parentNode.removeChild(el);
+            }, 860);
+        }
+
+        // =========================
+        // 4. 난이도 계산 및 상태 루프
+        // =========================
+        function getDifficulty() {
+            // 점수가 높아질수록 선생님 반응 속도 빨라짐
+            const level = Math.min(Math.floor(score / 80), 10);
+            const safeMin = Math.max(900, 2100 - level * 110);
+            const safeMax = Math.max(1600, 3400 - level * 160);
+            const warnTime = Math.max(380, 820 - level * 42);
+            const dangerMin = Math.max(900, 1700 - level * 70);
+            const dangerMax = Math.max(1400, 2500 - level * 90);
+            return {
+                safeDuration: safeMin + Math.random() * (safeMax - safeMin),
+                warnTime,
+                dangerDuration: dangerMin + Math.random() * (dangerMax - dangerMin)
+            };
+        }
+
+        function enterSafeState() {
+            if (gameState === State.GAMEOVER) return;
+            gameState = State.SAFE;
+            updateStatusUI(State.SAFE);
+            const diff = getDifficulty();
+            stateTimer = trackTimeout(enterWarningState, diff.safeDuration);
+        }
+
+        function enterWarningState() {
+            if (gameState === State.GAMEOVER) return;
+            gameState = State.WARNING;
+            updateStatusUI(State.WARNING);
+            playWarningSound();
+            triggerVibrate(60);
+            const diff = getDifficulty();
+            stateTimer = trackTimeout(enterDangerState, diff.warnTime);
+        }
+
+        function enterDangerState() {
+            if (gameState === State.GAMEOVER) return;
+            gameState = State.DANGER;
+            updateStatusUI(State.DANGER);
+            playTurnSound();
+
+            if (isDancing) {
+                triggerGameOver();
+                return;
+            }
+            const diff = getDifficulty();
+            stateTimer = trackTimeout(enterSafeState, diff.dangerDuration);
+        }
+
+        // =========================
+        // 5. 춤추기 / 멈추기
+        // =========================
+        function startDancing() {
+            if (gameState === State.IDLE || gameState === State.GAMEOVER || holdLocked) return;
+            initAudio();
+            if (isDancing) return;
+
+            isDancing = true;
+            els.danceBtn.classList.add('active');
+            updateStudentPose();
+
+            if (gameState === State.DANGER) {
+                triggerGameOver();
+                return;
+            }
+
+            playDanceBeat();
+            spawnNoteParticle();
+
+            if (scoreTimer) clearInterval(scoreTimer);
+            scoreTimer = setInterval(() => {
+                if (!isDancing || gameState === State.GAMEOVER) return;
+                if (gameState === State.DANGER) {
+                    triggerGameOver();
+                    return;
+                }
+                combo++;
+                if (combo > maxCombo) maxCombo = combo;
+                const bonus = Math.floor(combo / 15);
+                score += 1 + bonus;
+                els.score.textContent = score;
+                els.combo.textContent = combo;
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    els.best.textContent = bestScore;
+                }
+            }, 90);
+
+            if (musicTimer) clearInterval(musicTimer);
+            musicTimer = setInterval(() => {
+                if (!isDancing || gameState === State.GAMEOVER) return;
+                playDanceBeat();
+                spawnNoteParticle();
+            }, 220);
+        }
+
+        function stopDancing() {
+            isDancing = false;
+            els.danceBtn.classList.remove('active');
+            if (scoreTimer) { clearInterval(scoreTimer); scoreTimer = null; }
+            if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
+            updateStudentPose();
+        }
+
+        // =========================
+        // 6. 게임 시작 / 게임 오버 / 완벽 재시작
+        // =========================
+        function triggerGameOver() {
+            if (gameState === State.GAMEOVER) return;
+            clearAllTimers();
+            gameState = State.GAMEOVER;
+            isDancing = false;
+            holdLocked = true; // 현재 누르고 있는 키/터치가 재시작을 방해하지 않도록 잠금
+            els.danceBtn.classList.remove('active');
+
+            playCaughtSound();
+            triggerVibrate([180, 60, 220]);
+            updateStatusUI(State.GAMEOVER);
+            updateStudentPose();
+
+            try {
+                localStorage.setItem('stealth_dance_best', String(bestScore));
+            } catch (e) {}
+
+            els.finalScore.textContent = score;
+            els.finalBest.textContent = bestScore;
+            els.finalCombo.textContent = maxCombo;
+
+            gameOverTimer = trackTimeout(() => {
+                els.gameoverScreen.classList.remove('hidden');
+            }, 420);
+        }
+
+        function startGame() {
+            initAudio();
+            clearAllTimers();
+
+            // 상태/점수/UI 완전 초기화
+            gameState = State.SAFE;
+            score = 0;
+            combo = 0;
+            maxCombo = 0;
+            beatStep = 0;
+            isDancing = false;
+            holdLocked = false;
+
+            els.score.textContent = '0';
+            els.combo.textContent = '0';
+            els.best.textContent = bestScore;
+            els.particleLayer.innerHTML = '';
+            els.danceBtn.classList.remove('active');
+            els.startScreen.classList.add('hidden');
+            els.gameoverScreen.classList.add('hidden');
+
+            updateStatusUI(State.SAFE);
+            updateStudentPose();
+
+            const diff = getDifficulty();
+            stateTimer = trackTimeout(enterWarningState, diff.safeDuration);
+        }
+
+        // =========================
+        // 7. 이벤트 바인딩 (PC + 모바일 통합)
+        // =========================
+        els.startBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            startGame();
+        });
+
+        els.retryBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            startGame();
+        });
+
+        els.muteBtn.addEventListener('click', () => {
+            initAudio();
+            isMuted = !isMuted;
+            els.muteBtn.textContent = isMuted ? '🔇' : '🔊';
+        });
+
+        // 하단 춤추기 버튼: PointerEvent + 폴백으로 슬라이드 이탈 시 즉시 멈춤
+        els.danceBtn.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            initAudio();
+            if (els.danceBtn.setPointerCapture) {
+                try { els.danceBtn.setPointerCapture(e.pointerId); } catch (err) {}
+            }
+            startDancing();
+        });
+
+        const handleDanceRelease = () => {
+            if (holdLocked && gameState !== State.GAMEOVER) {
+                holdLocked = false;
+            }
+            if (isDancing) stopDancing();
+        };
+
+        els.danceBtn.addEventListener('pointerup', handleDanceRelease);
+        els.danceBtn.addEventListener('pointerleave', handleDanceRelease);
+        els.danceBtn.addEventListener('pointercancel', handleDanceRelease);
+        window.addEventListener('pointerup', handleDanceRelease);
+        window.addEventListener('pointercancel', handleDanceRelease);
+
+        // 터치 폴백
+        els.danceBtn.addEventListener('touchend', handleDanceRelease, { passive: true });
+        els.danceBtn.addEventListener('touchcancel', handleDanceRelease, { passive: true });
+
+        // PC 키보드 조작 (e.repeat 무시 & 재시작 지원)
+        window.addEventListener('keydown', (e) => {
+            if (e.repeat) return;
+
+            if (e.code === 'Space' || e.code === 'Enter') {
+                if (gameState === State.IDLE) {
+                    e.preventDefault();
+                    startGame();
+                    return;
+                }
+                if (gameState === State.GAMEOVER) {
+                    if (!els.gameoverScreen.classList.contains('hidden')) {
+                        e.preventDefault();
+                        startGame();
+                    }
+                    return;
+                }
+            }
+
+            if (e.code === 'Space') {
+                e.preventDefault();
+                startDancing();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'Space') {
+                if (holdLocked && gameState !== State.GAMEOVER) {
+                    holdLocked = false;
+                }
+                stopDancing();
+            }
+        });
+
+        // 모바일 길게 누르기 컨텍스트 메뉴 및 선택 방지
+        els.gameContainer.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+        });
+    </script>
+</body>
+</html>
