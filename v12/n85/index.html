@@ -1,0 +1,1302 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>폭탄 강화 게임</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Jua&display=swap" rel="stylesheet">
+    <style>
+        /* 게임 전용 폰트 및 카툰 스타일 */
+        body {
+            font-family: 'Jua', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+            overflow: hidden;
+            background: radial-gradient(circle at top, #fffbeb 0%, #fde68a 52%, #fca5a5 100%);
+        }
+        .font-display {
+            font-family: 'Black Han Sans', sans-serif;
+        }
+        .cartoon-outline {
+            text-shadow:
+                -3px -3px 0 #0f172a,
+                 3px -3px 0 #0f172a,
+                -3px  3px 0 #0f172a,
+                 3px  3px 0 #0f172a,
+                 0px  6px 0 #0f172a;
+        }
+        .cartoon-panel {
+            border: 4px solid #0f172a;
+            box-shadow: 0 10px 0 #0f172a;
+        }
+        .game-btn {
+            border: 3px solid #0f172a;
+            box-shadow: 0 6px 0 #0f172a;
+            transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
+        }
+        .game-btn:hover {
+            filter: brightness(1.04);
+        }
+        .game-btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 1px 0 #0f172a;
+        }
+        /* 커스텀 스크롤바 */
+        .custom-scroll::-webkit-scrollbar {
+            width: 8px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(15, 23, 42, 0.25);
+            border-radius: 999px;
+        }
+    </style>
+</head>
+<body class="text-slate-900 min-h-screen w-screen relative">
+
+    <!-- 상단 HUD (항상 표시) -->
+    <header class="fixed top-0 left-0 right-0 z-40 px-4 py-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div class="flex items-center gap-2.5 pointer-events-auto">
+            <button id="exit-play-btn" onclick="openLobby()" class="hidden game-btn bg-rose-500 text-white rounded-2xl px-4 py-2 font-bold flex items-center gap-1.5">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+                </svg>
+                로비로
+            </button>
+            <div class="game-btn bg-amber-300 rounded-2xl px-4 py-1.5 flex items-center gap-2">
+                <span class="inline-block w-4 h-4 rounded-full bg-yellow-500 border-2 border-slate-900"></span>
+                <span id="hud-coins" class="text-lg font-bold tracking-wide">0</span>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <div class="game-btn bg-white rounded-2xl px-3.5 py-1.5 text-sm sm:text-base">
+                폭탄: <span id="hud-bomb" class="text-rose-600 font-bold">Lv.1 일반 폭탄</span>
+            </div>
+            <div class="game-btn bg-white rounded-2xl px-3.5 py-1.5 text-sm sm:text-base">
+                성: <span id="hud-castle" class="text-indigo-600 font-bold">Lv.1 일반 성</span>
+            </div>
+            <button onclick="resetSaveData()" class="game-btn bg-slate-100 rounded-2xl px-3 py-1.5 text-xs sm:text-sm font-bold">
+                초기화
+            </button>
+        </div>
+    </header>
+
+    <!-- 로비 화면 (원래 팝 아케이드 카드 형식) -->
+    <main id="lobby-screen" class="relative z-20 min-h-screen w-full flex flex-col items-center justify-center px-4 pt-16 pb-8">
+        <div class="max-w-xl w-full cartoon-panel bg-white/95 rounded-[2.5rem] p-6 sm:p-8 text-center">
+            <div class="inline-flex items-center gap-2 bg-amber-300 text-slate-900 border-2 border-slate-900 rounded-full px-4 py-1 text-xs sm:text-sm font-bold mb-3 shadow-[0_3px_0_#0f172a]">
+                <span>BOMB UPGRADE</span>
+                <span>•</span>
+                <span>16 BOMBS / 15 CASTLES</span>
+            </div>
+            <h1 class="font-display text-5xl sm:text-6xl text-amber-400 cartoon-outline tracking-wide mb-2">
+                폭탄 강화 게임
+            </h1>
+            <p class="text-slate-700 text-sm sm:text-base mb-5">
+                왼쪽 시야 밖 성을 궤도로 조준해 날려버리세요!
+            </p>
+
+            <!-- 회전 팁 박스 -->
+            <div class="bg-amber-50 border-3 border-slate-900 rounded-2xl px-4 py-3 mb-6 flex items-center justify-center gap-2.5 min-h-[56px] shadow-[0_4px_0_#0f172a]">
+                <span class="bg-amber-400 text-slate-900 border-2 border-slate-900 text-xs px-2.5 py-0.5 rounded-full font-bold shrink-0">TIP</span>
+                <p id="lobby-tip-text" class="text-slate-800 text-sm sm:text-base font-bold"></p>
+            </div>
+
+            <!-- 숨겨진 이스터에그 상태 배지 -->
+            <div id="lobby-egg-badge" class="mb-5 text-xs sm:text-sm font-bold text-pink-700 bg-pink-100 border-2 border-slate-900 rounded-2xl px-3.5 py-1.5 inline-flex items-center gap-2">
+                <span>★</span>
+                <span id="lobby-egg-text">비밀 이스터에그: 미발견 (뒤쪽 방향 탐사 필요)</span>
+            </div>
+
+            <!-- 메인 액션 버튼 -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <button onclick="openPlayScreen()" class="game-btn sm:col-span-3 bg-gradient-to-b from-amber-300 via-orange-400 to-rose-500 text-white rounded-3xl py-5 font-display text-3xl sm:text-4xl cartoon-outline">
+                    게임 시작
+                </button>
+                <button onclick="openModal('upgrade')" class="game-btn bg-amber-300 rounded-2xl py-3.5 text-xl font-bold">
+                    수리 / 강화
+                </button>
+                <button onclick="openModal('bombs')" class="game-btn bg-emerald-300 rounded-2xl py-3.5 text-xl font-bold">
+                    폭탄 도감
+                </button>
+                <button onclick="openModal('castles')" class="game-btn bg-sky-300 rounded-2xl py-3.5 text-xl font-bold">
+                    성 도감
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- 게임 플레이 화면 -->
+    <section id="play-screen" class="hidden fixed inset-0 z-10 w-full h-full">
+        <canvas id="game-canvas" class="block w-full h-full cursor-crosshair"></canvas>
+
+        <!-- 왼쪽 성 방향 인디케이터 -->
+        <div id="castle-indicator" class="fixed left-3 top-1/2 -translate-y-1/2 z-30 bg-slate-900/90 text-white border-2 border-amber-300 rounded-2xl px-3 py-2 shadow-lg pointer-events-none">
+            <div class="text-xs text-amber-300 font-bold">성 위치</div>
+            <div id="castle-dist-label" class="text-base font-bold">◀ 0m</div>
+        </div>
+
+        <!-- 상단 중앙 성 HP 바 -->
+        <div class="fixed top-16 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-md bg-white/95 border-3 border-slate-900 rounded-2xl px-4 py-2 shadow-[0_4px_0_#0f172a] pointer-events-none">
+            <div class="flex justify-between text-xs sm:text-sm font-bold mb-1">
+                <span id="castle-hp-title">성 체력</span>
+                <span id="castle-hp-text">0 / 0 (남은 블럭: 0)</span>
+            </div>
+            <div class="w-full h-4 bg-slate-200 border-2 border-slate-900 rounded-full overflow-hidden">
+                <div id="castle-hp-bar" class="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-200" style="width: 100%"></div>
+            </div>
+        </div>
+
+        <!-- 하단 조준 & 발사 컨트롤 -->
+        <div class="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 w-[95%] max-w-3xl bg-white/95 backdrop-blur border-3 border-slate-900 rounded-3xl p-3 sm:p-4 shadow-[0_6px_0_#0f172a]">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                <div class="sm:col-span-4">
+                    <div class="flex justify-between text-xs sm:text-sm font-bold mb-1">
+                        <span>각도 (60°뒤 ~ 180°앞)</span>
+                        <span id="angle-value" class="text-indigo-600">138°</span>
+                    </div>
+                    <input id="angle-slider" type="range" min="60" max="180" value="138" class="w-full accent-indigo-600 cursor-pointer">
+                </div>
+                <div class="sm:col-span-4">
+                    <div class="flex justify-between text-xs sm:text-sm font-bold mb-1">
+                        <span>파워</span>
+                        <span id="power-value" class="text-rose-600">74%</span>
+                    </div>
+                    <input id="power-slider" type="range" min="20" max="100" value="74" class="w-full accent-rose-600 cursor-pointer">
+                </div>
+                <div class="sm:col-span-4 flex gap-2">
+                    <button id="fire-btn" onclick="fireBomb()" class="flex-1 game-btn bg-rose-500 hover:bg-rose-600 text-white border-3 border-slate-900 rounded-2xl py-2.5 font-display text-2xl cartoon-outline shadow-[0_4px_0_#0f172a]">
+                        발사!
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 모달 (수리/강화, 폭탄 도감, 성 도감) -->
+    <div id="modal-backdrop" class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white border-4 border-slate-900 rounded-[2rem] max-w-4xl w-full max-h-[86vh] flex flex-col shadow-[0_10px_0_#0f172a] overflow-hidden">
+            <div class="px-6 py-4 bg-amber-300 border-b-4 border-slate-900 flex items-center justify-between">
+                <h2 id="modal-title" class="font-display text-3xl text-slate-900">도감</h2>
+                <button onclick="closeModal()" class="game-btn bg-rose-500 text-white border-2 border-slate-900 rounded-xl px-3.5 py-1.5 font-bold shadow-[0_3px_0_#0f172a]">
+                    닫기
+                </button>
+            </div>
+            <div id="modal-body" class="p-5 overflow-y-auto custom-scroll space-y-4"></div>
+        </div>
+    </div>
+
+    <!-- 토스트 알림 (alert 대체) -->
+    <div id="toast-box" class="hidden fixed top-24 left-1/2 -translate-x-1/2 z-[60] bg-slate-900 text-amber-300 border-2 border-amber-300 rounded-2xl px-5 py-2.5 font-bold shadow-xl pointer-events-none"></div>
+
+    <script>
+        // ==========================================
+        // 1. 데이터 정의 (폭탄 16종 + 성 15종 + 팁)
+        // ==========================================
+        const BOMBS = [
+            { lv: 1, name: '일반 폭탄', cost: 0, radius: 130, dmg: 26, coinMult: 1.0, color: '#334155', effect: '기본 화약 폭발', desc: '가장 기본적인 폭탄입니다. 무난한 범위와 위력을 가집니다.' },
+            { lv: 2, name: '가시 폭탄', cost: 180, radius: 155, dmg: 34, coinMult: 1.25, color: '#dc2626', effect: '사방 가시 파편', desc: '터지면서 날카로운 가시 파편이 사방으로 튑니다.' },
+            { lv: 3, name: '철퇴 폭탄', cost: 420, radius: 175, dmg: 48, coinMult: 1.5, color: '#4b5563', effect: '강력한 충격파', desc: '무거운 철퇴 질량으로 성벽을 묵직하게 부숩니다.' },
+            { lv: 4, name: '핵 폭탄', cost: 900, radius: 265, dmg: 85, coinMult: 2.0, color: '#65a30d', effect: '버섯구름 섬광', desc: '거대한 버섯구름과 함께 넓은 구역을 초토화합니다.' },
+            { lv: 5, name: 'E.M.P 폭탄', cost: 1800, radius: 220, dmg: 68, coinMult: 2.3, color: '#0284c7', effect: '전자기 링 방전', desc: '푸른 전자기 링이 퍼지며 성의 방어 구조를 흔듭니다.' },
+            { lv: 6, name: '볼링공 폭탄', cost: 3400, radius: 195, dmg: 76, coinMult: 2.6, color: '#1d4ed8', effect: '스트라이크 핀 이펙트', desc: '통쾌한 스트라이크 충격파로 연속 블럭을 날립니다.' },
+            { lv: 7, name: '계란폭탄', cost: 6200, radius: 210, dmg: 82, coinMult: 2.9, color: '#fef08a', effect: '노른자 스플래시', desc: '고소한 노른자 폭발이 성벽을 노랗게 물들입니다.' },
+            { lv: 8, name: '귤 폭탄', cost: 11000, radius: 225, dmg: 94, coinMult: 3.2, color: '#f97316', effect: '상큼한 과즙 폭발', desc: '비타민이 터지는 강렬한 오렌지 충격파!' },
+            { lv: 9, name: '접시폭탄', cost: 19000, radius: 240, dmg: 108, coinMult: 3.6, color: '#e2e8f0', effect: '도자기 파편 폭풍', desc: '산산조각 나는 도자기 파편이 넓은 범위를 타격합니다.' },
+            { lv: 10, name: '풍선 폭탄', cost: 32000, radius: 280, dmg: 120, coinMult: 4.0, color: '#ec4899', effect: '컬러풀 컨페티', desc: '풍선처럼 부풀어 올랐다가 화려한 색종이와 함께 터집니다.' },
+            { lv: 11, name: '베리티 폭탄', cost: 55000, radius: 300, dmg: 145, coinMult: 4.6, color: '#8b5cf6', effect: '보라빛 차원 균열', desc: '신비로운 보라색 균열이 성벽을 삼킵니다.' },
+            { lv: 12, name: '폭탄병(마리오)', cost: 92000, radius: 315, dmg: 170, coinMult: 5.2, color: '#0f172a', effect: '태엽 스파크 폭발', desc: '머리의 태엽이 끝까지 감기면 경쾌하고 강하게 폭발합니다.' },
+            { lv: 13, name: '폭탄 머금기 커비(디스커버리)', cost: 155000, radius: 345, dmg: 205, coinMult: 6.0, color: '#f472b6', effect: '스타 라이트 폭발', desc: '폭탄을 머금은 분홍빛 파워로 성을 통째로 날립니다.' },
+            { lv: 14, name: '팩맨 폭탄(팩맨)', cost: 260000, radius: 365, dmg: 245, coinMult: 7.0, color: '#facc15', effect: '네온 아케이드 웨이브', desc: '아케이드 사운드와 함께 노란 링 파동이 퍼집니다.' },
+            { lv: 15, name: '레킹볼 폭탄(오버워치)', cost: 450000, radius: 410, dmg: 310, coinMult: 8.5, color: '#b45309', effect: '파일드라이버 지진파', desc: '초고밀도 철구 강타로 성 전체에 거대한 진동을 줍니다.' },
+            {
+                lv: 16,
+                name: '먼작귀 폭탄(먼작귀)',
+                cost: 999999,
+                isEasterEgg: true,
+                radius: 460,
+                dmg: 380,
+                coinMult: 11.0,
+                color: '#fbcfe8',
+                effect: '치이카와 군단 동시 폭발',
+                desc: '뒤로 쏘면 호기심에 몰려온 먼작귀들이 함께 폭탄이 되는 비밀 이스터에그! (치이카와, 우사기, 하치와레, 모몽가, 카니, 랏코, 시사, 쿠리만쥬 랜덤 외형)'
+            }
+        ];
+
+        const CASTLES = [
+            { lv: 1, name: '일반 성', cols: 8, rows: 3, hp: 140, blockCoin: 12, clearBonus: 180, wall: '#94a3b8', roof: '#475569', desc: '가장 기본적인 돌격 대상 성입니다.' },
+            { lv: 2, name: '큰성', cols: 10, rows: 3, hp: 240, blockCoin: 22, clearBonus: 360, wall: '#78716c', roof: '#991b1b', desc: '가로로 넓어진 튼튼한 성입니다.' },
+            { lv: 3, name: '가시 성', cols: 10, rows: 4, hp: 380, blockCoin: 36, clearBonus: 650, wall: '#52525b', roof: '#be123c', desc: '날카로운 방어선으로 무장한 성입니다.' },
+            { lv: 4, name: '철벽 성', cols: 12, rows: 4, hp: 580, blockCoin: 58, clearBonus: 1150, wall: '#334155', roof: '#0f172a', desc: '두꺼운 강철 장갑이 둘러진 요새입니다.' },
+            { lv: 5, name: '은성', cols: 12, rows: 4, hp: 900, blockCoin: 95, clearBonus: 2100, wall: '#cbd5e1', roof: '#64748b', desc: '은빛 광택이 감도는 우아한 성입니다.' },
+            { lv: 6, name: '금성', cols: 12, rows: 5, hp: 1450, blockCoin: 160, clearBonus: 3900, wall: '#facc15', roof: '#ca8a04', desc: '황금빛 블럭들이 엄청난 코인을 약속합니다.' },
+            { lv: 7, name: '다이아몬드 성', cols: 14, rows: 5, hp: 2300, blockCoin: 270, clearBonus: 7200, wall: '#38bdf8', roof: '#0284c7', desc: '영롱한 푸른 다이아몬드 성벽입니다.' },
+            { lv: 8, name: '장미 성', cols: 14, rows: 5, hp: 3600, blockCoin: 450, clearBonus: 13000, wall: '#fda4af', roof: '#e11d48', desc: '붉은 장미빛 지붕이 인상적인 성입니다.' },
+            { lv: 9, name: '하늘에 떠있는 성', cols: 14, rows: 6, hp: 5600, blockCoin: 740, clearBonus: 24000, wall: '#bae6fd', roof: '#6366f1', desc: '구름 위 신화 속 성채입니다.' },
+            { lv: 10, name: '어둠의 성', cols: 16, rows: 6, hp: 8800, blockCoin: 1200, clearBonus: 44000, wall: '#312e81', roof: '#1e1b4b', desc: '심연의 기운이 감도는 마왕의 성입니다.' },
+            { lv: 11, name: '음식 성', cols: 16, rows: 6, hp: 13800, blockCoin: 1950, clearBonus: 80000, wall: '#fdba74', roof: '#ea580c', desc: '바삭한 크루아상과 치즈로 지어진 성입니다.' },
+            { lv: 12, name: '쿠키런 킹덤 성', cols: 16, rows: 6, hp: 21500, blockCoin: 3150, clearBonus: 145000, wall: '#f59e0b', roof: '#db2777', desc: '달콤한 슈가 글레이징이 덮인 왕국 성입니다.' },
+            { lv: 13, name: '해리포터 성', cols: 18, rows: 6, hp: 34000, blockCoin: 5100, clearBonus: 265000, wall: '#475569', roof: '#1d4ed8', desc: '첨탑과 마법이 깃든 고대 학교 성입니다.' },
+            { lv: 14, name: '만리장성', cols: 20, rows: 5, hp: 54000, blockCoin: 8400, clearBonus: 480000, wall: '#a8a29e', roof: '#57534e', desc: '끝없이 이어지는 거대한 성벽 요새입니다.' },
+            { lv: 15, name: '마인크래프트 성', cols: 18, rows: 7, hp: 88000, blockCoin: 14000, clearBonus: 900000, wall: '#22c55e', roof: '#7c3aed', desc: '정육면체 블럭의 제왕! 최종 성입니다.' }
+        ];
+
+        const CHIIKAWA_CHARS = [
+            { name: '치이카와', body: '#fff7ed', ear: '#fff7ed', cheek: '#fb7185' },
+            { name: '우사기', body: '#fef08a', ear: '#fef08a', cheek: '#f97316' },
+            { name: '하치와레', body: '#e0f2fe', ear: '#38bdf8', cheek: '#fb7185' },
+            { name: '모몽가', body: '#f8fafc', ear: '#64748b', cheek: '#f472b6' },
+            { name: '카니', body: '#fecdd3', ear: '#fb7185', cheek: '#e11d48' },
+            { name: '랏코', body: '#d6d3d1', ear: '#57534e', cheek: '#f59e0b' },
+            { name: '시사', body: '#fed7aa', ear: '#ea580c', cheek: '#ef4444' },
+            { name: '쿠리만쥬', body: '#fde68a', ear: '#92400e', cheek: '#fb923c' }
+        ];
+
+        const TIPS = [
+            '정통으로 맞추면 붐!!!(150% 위력 + 추가 보너스), 잘 맞추면 펑!(100%), 살짝 빗나가면 퍽(75%) 판정이 납니다.',
+            '성 체력이 0이 되어도 블럭이 1개라도 남아 있으면 완파가 아닙니다! 모든 블럭을 부수세요.',
+            '캔버스 위를 마우스로 드래그하거나 터치해서 각도와 파워를 직관적으로 조준할 수 있습니다.',
+            '성 강화는 체력도 늘어나지만, 부쉈을 때 주는 코인이 훨씬 크게 증가합니다.',
+            '폭탄 강화는 폭발 반경을 넓혀서 한 번에 여러 블럭을 동시에 쓸어버릴 수 있습니다.',
+            '도감에서 각 폭탄의 고유 폭발 이펙트와 성의 특징을 미리 확인해 보세요.',
+            '오른쪽 화면 끝으로 카메라는 따라가지만, 기본 공격 목표는 왼쪽 시야 밖의 성입니다.'
+        ];
+
+        // ==========================================
+        // 2. 저장/상태 관리
+        // ==========================================
+        const STORAGE_KEY = 'bomb_upgrade_game_v1';
+
+        let state = {
+            coins: 0,
+            bombLv: 1,
+            castleLv: 1,
+            bombUpgrades: 0,
+            castleUpgrades: 0,
+            unlockedBombs: [1],
+            unlockedCastles: [1],
+            chiikawaUnlocked: false
+        };
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {}
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const parsed = JSON.parse(raw);
+                state = {
+                    ...state,
+                    ...parsed,
+                    unlockedBombs: Array.isArray(parsed.unlockedBombs) && parsed.unlockedBombs.length ? parsed.unlockedBombs : [1],
+                    unlockedCastles: Array.isArray(parsed.unlockedCastles) && parsed.unlockedCastles.length ? parsed.unlockedCastles : [1]
+                };
+            } catch (e) {}
+        }
+
+        function resetSaveData() {
+            localStorage.removeItem(STORAGE_KEY);
+            state = {
+                coins: 0,
+                bombLv: 1,
+                castleLv: 1,
+                bombUpgrades: 0,
+                castleUpgrades: 0,
+                unlockedBombs: [1],
+                unlockedCastles: [1],
+                chiikawaUnlocked: false
+            };
+            saveState();
+            buildCastleWorld();
+            updateHUD();
+            showToast('저장 데이터가 초기화되었습니다.');
+        }
+
+        // ==========================================
+        // 3. 효과음 (Web Audio API)
+        // ==========================================
+        let audioCtx = null;
+        function playTone(freq, duration, type = 'triangle', volume = 0.08) {
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            } catch (e) {}
+        }
+
+        // ==========================================
+        // 4. 캔버스 & 물리 엔진
+        // ==========================================
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+
+        let isPlaying = false;
+        let angleDeg = 138;
+        let powerPct = 74;
+        let isDraggingAim = false;
+
+        let cameraX = 0;
+        let cameraReturnDelay = 0;
+        let shakeTime = 0;
+        let shakeMag = 0;
+
+        let playerX = 460;
+        let groundY = 500;
+        let castleCenterX = -1550;
+        let castleBlocks = [];
+        let castleMaxHp = 140;
+        let castleHp = 140;
+
+        let activeBomb = null;
+        let particles = [];
+        let shockwaves = [];
+        let floatingTexts = [];
+        let screenTexts = [];
+        let easterEggQueue = [];
+
+        function getCurrentBomb() {
+            return BOMBS.find(b => b.lv === state.bombLv) || BOMBS[0];
+        }
+
+        function getCurrentCastle() {
+            return CASTLES.find(c => c.lv === state.castleLv) || CASTLES[0];
+        }
+
+        function getBombUpgradeMult() {
+            return 1 + state.bombUpgrades * 0.14;
+        }
+
+        function getCastleUpgradeMult() {
+            return 1 + state.castleUpgrades * 0.25;
+        }
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            groundY = Math.floor(canvas.height * 0.77);
+            playerX = Math.max(380, canvas.width * 0.62);
+        }
+
+        // 블럭 크기는 유지하고 성 블럭 수를 2배로 구성
+        function buildCastleWorld() {
+            const c = getCurrentCastle();
+            const blockSize = 68;
+            const totalCols = Math.min(12, c.cols);
+            const totalRows = Math.min(5, c.rows);
+
+            const castleWidth = totalCols * blockSize;
+            castleCenterX = playerX - 960;
+            const startX = castleCenterX - castleWidth / 2;
+
+            castleBlocks = [];
+            const hpPerBlock = (c.hp * getCastleUpgradeMult()) / (totalCols * totalRows);
+
+            for (let row = 0; row < totalRows; row++) {
+                for (let col = 0; col < totalCols; col++) {
+                    const isGate = row >= totalRows - 2 && col >= Math.floor(totalCols / 2) - 1 && col <= Math.floor(totalCols / 2);
+                    const isWindow = row === 1 && col % 2 === 1;
+                    const isTop = row === 0;
+                    castleBlocks.push({
+                        x: startX + col * blockSize,
+                        y: groundY - (totalRows - row) * blockSize,
+                        w: blockSize,
+                        h: blockSize,
+                        hp: hpPerBlock,
+                        maxHp: hpPerBlock,
+                        isGate,
+                        isWindow,
+                        isTop
+                    });
+                }
+            }
+
+            castleMaxHp = castleBlocks.reduce((sum, b) => sum + b.maxHp, 0);
+            castleHp = castleMaxHp;
+            updateCastleHpUI();
+        }
+
+        function rebuildCastleManual() {
+            buildCastleWorld();
+            showToast('성을 다시 세웠습니다!');
+        }
+
+        function updateCastleHpUI() {
+            const c = getCurrentCastle();
+            const alive = castleBlocks.length;
+            const pct = castleMaxHp > 0 ? Math.max(0, Math.min(100, (castleHp / castleMaxHp) * 100)) : 0;
+            document.getElementById('castle-hp-title').textContent = `${c.name} (Lv.${c.lv})`;
+            document.getElementById('castle-hp-text').textContent = `${Math.ceil(castleHp)} / ${Math.ceil(castleMaxHp)} (남은 블럭: ${alive})`;
+            document.getElementById('castle-hp-bar').style.width = `${pct}%`;
+        }
+
+        function fireBomb() {
+            if (activeBomb) return;
+            const b = getCurrentBomb();
+            const rad = (angleDeg * Math.PI) / 180;
+            const speed = 22 + (powerPct / 100) * 44;
+
+            const charPreset = b.lv === 16
+                ? CHIIKAWA_CHARS[Math.floor(Math.random() * CHIIKAWA_CHARS.length)]
+                : null;
+
+            activeBomb = {
+                x: playerX + Math.cos(rad) * 54,
+                y: groundY - 36 - Math.sin(rad) * 54,
+                vx: Math.cos(rad) * speed,
+                vy: -Math.sin(rad) * speed,
+                lv: b.lv,
+                color: b.color,
+                charPreset,
+                trail: []
+            };
+
+            playTone(220, 0.14, 'sawtooth', 0.08);
+        }
+
+        function spawnBombEffect(x, y, lv, radius, charPreset) {
+            shockwaves.push({ x, y, r: 12, maxR: radius, color: lv === 16 ? '#f472b6' : '#fde047', alpha: 0.95 });
+
+            const count = lv === 4 ? 70 : (lv === 16 ? 65 : 38);
+            for (let i = 0; i < count; i++) {
+                const a = Math.random() * Math.PI * 2;
+                const sp = 2 + Math.random() * (radius * 0.045);
+                let col = '#f97316';
+                if (lv === 4) col = i % 3 === 0 ? '#a3e635' : '#facc15';
+                else if (lv === 5) col = '#38bdf8';
+                else if (lv === 7) col = '#fef08a';
+                else if (lv === 10 || lv === 16) col = ['#f472b6', '#c084fc', '#38bdf8', '#fde047'][i % 4];
+                else if (lv === 11) col = '#a855f7';
+                else if (lv === 14) col = '#facc15';
+
+                particles.push({
+                    x, y,
+                    vx: Math.cos(a) * sp,
+                    vy: Math.sin(a) * sp - 2.5,
+                    size: 5 + Math.random() * 10,
+                    color: col,
+                    life: 1,
+                    decay: 0.018 + Math.random() * 0.02
+                });
+            }
+
+            playTone(lv === 4 || lv === 16 ? 65 : 110, 0.35, 'square', 0.09);
+        }
+
+        function handleImpact(x, y, bombData, charPreset) {
+            const radius = bombData.radius * (1 + state.bombUpgrades * 0.08);
+            spawnBombEffect(x, y, bombData.lv, radius, charPreset);
+
+            // 뒤쪽(오른쪽, 각도 60°~94°) 발사 또는 먼작귀 폭탄(Lv.16) 이스터에그 판정
+            const isRearShot = (angleDeg < 95) || x > playerX + 10 || (activeBomb && activeBomb.vx > 0);
+            if (isRearShot || bombData.lv === 16) {
+                const firstTime = !state.chiikawaUnlocked;
+                state.chiikawaUnlocked = true;
+                if (!state.unlockedBombs.includes(16)) state.unlockedBombs.push(16);
+                saveState();
+                updateHUD();
+                if (firstTime) {
+                    showToast('비밀 이스터에그 해금! 먼작귀 폭탄(Lv.16)이 도감에 추가되었습니다!');
+                } else {
+                    showToast('먼작귀 군단이 호기심에 몰려왔습니다!');
+                }
+                const rallyBaseX = Math.max(playerX + 110, x);
+                for (let i = 0; i < 6; i++) {
+                    easterEggQueue.push({
+                        x: rallyBaseX + i * 74,
+                        y: groundY - 28,
+                        delay: 6 + i * 8,
+                        charPreset: CHIIKAWA_CHARS[Math.floor(Math.random() * CHIIKAWA_CHARS.length)]
+                    });
+                }
+                floatingTexts.push({ x: rallyBaseX, y: y - 48, text: '먼작귀 등장!!', color: '#f472b6', life: 1.5 });
+                screenTexts.push({ x: 0.5, y: 0.3, text: '먼작귀 등장!!', color: '#f472b6', life: 1.5 });
+                if (bombData.lv !== 16) return;
+            }
+
+            // 충돌한 블럭 및 범위 내 블럭 계산
+            let hitBlocks = 0;
+            let closestDist = Infinity;
+
+            const remaining = [];
+            for (const blk of castleBlocks) {
+                const cx = blk.x + blk.w / 2;
+                const cy = blk.y + blk.h / 2;
+                const dist = Math.hypot(cx - x, cy - y);
+                if (dist < closestDist) closestDist = dist;
+
+                if (dist <= radius) {
+                    hitBlocks++;
+                    const falloff = Math.max(0.45, 1 - dist / (radius * 1.25));
+                    const dmg = bombData.dmg * getBombUpgradeMult() * falloff;
+                    blk.hp -= dmg;
+                    castleHp = Math.max(0, castleHp - dmg);
+                    if (blk.hp > 0) remaining.push(blk);
+                } else {
+                    remaining.push(blk);
+                }
+            }
+            castleBlocks = remaining;
+
+            // 판정: 붐!!!(150%) > 펑!(100%) > 퍽(75%) > 빗나감(0코인)
+            let mult = 0;
+            let label = '빗나감';
+            let labelColor = '#cbd5e1';
+            let bonusCoin = 0;
+
+            if (hitBlocks > 0) {
+                if (closestDist <= 95 || hitBlocks >= 5) {
+                    mult = 1.5;
+                    label = '붐!!!';
+                    labelColor = '#ef4444';
+                    bonusCoin = Math.round(getCurrentCastle().blockCoin * 1.5);
+                    shakeTime = 24;
+                    shakeMag = 18;
+                } else if (closestDist <= 185 || hitBlocks >= 2) {
+                    mult = 1.0;
+                    label = '펑!';
+                    labelColor = '#f59e0b';
+                    shakeTime = 14;
+                    shakeMag = 10;
+                } else {
+                    mult = 0.75;
+                    label = '퍽';
+                    labelColor = '#38bdf8';
+                    shakeTime = 8;
+                    shakeMag = 5;
+                }
+            }
+
+            const popupX = Math.max(castleBlocks[0]?.x ?? castleCenterX, Math.min((castleBlocks[castleBlocks.length - 1]?.x ?? castleCenterX) + 96, x));
+            const popupY = Math.min(y - 60, groundY - 140);
+
+            if (mult > 0) {
+                const castle = getCurrentCastle();
+                const earned = Math.round(
+                    hitBlocks * castle.blockCoin * bombData.coinMult * getBombUpgradeMult() * getCastleUpgradeMult() * mult + bonusCoin
+                );
+                state.coins += earned;
+                floatingTexts.push({ x: popupX, y: popupY, text: `${label} +${earned} 코인`, color: labelColor, life: 1.8 });
+                screenTexts.push({ x: 0.5, y: 0.28, text: `${label} +${earned} 코인`, color: labelColor, life: 1.8 });
+            } else {
+                floatingTexts.push({ x: x, y: Math.min(y - 50, groundY - 110), text: '빗나감 (0 코인)', color: '#e2e8f0', life: 1.4 });
+                screenTexts.push({ x: 0.5, y: 0.28, text: '빗나감 (0 코인)', color: '#e2e8f0', life: 1.4 });
+            }
+
+            // 모든 블럭을 다 부숴야만 진짜 격파(완파)
+            if (castleBlocks.length === 0) {
+                castleHp = 0;
+                const castle = getCurrentCastle();
+                const clearReward = Math.round(castle.clearBonus * getCastleUpgradeMult());
+                state.coins += clearReward;
+                floatingTexts.push({
+                    x: castleCenterX,
+                    y: groundY - 240,
+                    text: `성 완파! +${clearReward} 코인!`,
+                    color: '#4ade80',
+                    life: 1.8
+                });
+                screenTexts.push({
+                    x: 0.5,
+                    y: 0.21,
+                    text: `성 완파! +${clearReward} 코인!`,
+                    color: '#4ade80',
+                    life: 2.0
+                });
+                playTone(523, 0.2, 'triangle', 0.12);
+                setTimeout(() => playTone(659, 0.25, 'triangle', 0.12), 140);
+                setTimeout(() => {
+                    buildCastleWorld();
+                }, 1300);
+            } else if (castleHp <= 0) {
+                castleHp = 1;
+            }
+
+            saveState();
+            updateHUD();
+            updateCastleHpUI();
+        }
+
+        // ==========================================
+        // 5. 렌더링 루프
+        // ==========================================
+        function drawCharacterSprite(x, y, preset, scale = 1, hopOffset = 0) {
+            ctx.save();
+            ctx.translate(x, y + hopOffset);
+            ctx.scale(scale, scale);
+
+            // 귀
+            ctx.fillStyle = preset.ear;
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.ellipse(-18, -24, 8, 16, -0.3, 0, Math.PI * 2);
+            ctx.ellipse(18, -24, 8, 16, 0.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // 몸통
+            ctx.fillStyle = preset.body;
+            ctx.beginPath();
+            ctx.arc(0, 0, 28, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // 눈 (왼쪽 대포 방향)
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.arc(-11, -3, 3.5, 0, Math.PI * 2);
+            ctx.arc(4, -3, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 볼터치
+            ctx.fillStyle = preset.cheek;
+            ctx.beginPath();
+            ctx.ellipse(-16, 5, 5, 3, 0, 0, Math.PI * 2);
+            ctx.ellipse(10, 5, 5, 3, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 캐릭터 이름 배지
+            ctx.font = 'bold 13px "Jua", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#0f172a';
+            ctx.strokeText(preset.name, 0, -44);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(preset.name, 0, -44);
+
+            ctx.restore();
+        }
+
+        function gameLoop() {
+            if (isPlaying) {
+                // 카메라 추적: 대기 시엔 대포 쪽에 시점을 두고, 발사 후엔 대포알을 따라 성 쪽으로 이동
+                const minCastleBlockX = castleBlocks.length > 0 ? castleBlocks[0].x : castleCenterX;
+                const maxCastleBlockX = castleBlocks.length > 0
+                    ? castleBlocks[castleBlocks.length - 1].x + castleBlocks[castleBlocks.length - 1].w
+                    : castleCenterX + 300;
+                const cannonCamX = playerX - canvas.width * 0.72;
+                const baseCamX = cannonCamX;
+
+                let targetCamX = baseCamX;
+                const minCam = minCastleBlockX - 140;
+                const maxCam = Math.max(cannonCamX + 320, maxCastleBlockX - canvas.width * 0.15);
+
+                if (activeBomb) {
+                    cameraReturnDelay = 48;
+                    const bombCamX = activeBomb.x - canvas.width * 0.45;
+                    targetCamX = Math.max(minCam, Math.min(maxCam, bombCamX));
+                    cameraX += (targetCamX - cameraX) * 0.2;
+                } else if (cameraReturnDelay > 0) {
+                    cameraReturnDelay--;
+                    // 착탄 직후에는 시점을 유지해 여운을 남김
+                    cameraX += (Math.max(minCam, Math.min(maxCam, cameraX)) - cameraX) * 0.05;
+                } else {
+                    targetCamX = baseCamX;
+                    cameraX += (targetCamX - cameraX) * 0.035;
+                }
+
+                // 폭탄 물리 업데이트
+                if (activeBomb) {
+                    activeBomb.trail.push({ x: activeBomb.x, y: activeBomb.y });
+                    if (activeBomb.trail.length > 22) activeBomb.trail.shift();
+
+                    activeBomb.x += activeBomb.vx;
+                    activeBomb.y += activeBomb.vy;
+                    activeBomb.vy += 0.46;
+
+                    const hitBlock = castleBlocks.find(b =>
+                        activeBomb.x >= b.x && activeBomb.x <= b.x + b.w &&
+                        activeBomb.y >= b.y && activeBomb.y <= b.y + b.h
+                    );
+
+                    const shotWasRear = activeBomb.vx > 0;
+                    if (hitBlock || activeBomb.y >= groundY - 14) {
+                        const bombData = BOMBS.find(b => b.lv === activeBomb.lv) || BOMBS[0];
+                        const ix = activeBomb.x;
+                        const iy = Math.min(activeBomb.y, groundY - 14);
+                        const preset = activeBomb.charPreset;
+                        const prevVx = activeBomb.vx;
+                        activeBomb = null;
+                        handleImpact(ix, iy, bombData, preset, prevVx > 0 || shotWasRear);
+                    }
+                }
+
+                // 화면 흔들림
+                let sx = 0, sy = 0;
+                if (shakeTime > 0) {
+                    shakeTime--;
+                    sx = (Math.random() - 0.5) * shakeMag;
+                    sy = (Math.random() - 0.5) * shakeMag;
+                }
+
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.save();
+                ctx.translate(-cameraX + sx, sy);
+
+                // 이스터에그 연쇄 폭발 (월드 좌표계 안에서 렌더)
+                for (let i = easterEggQueue.length - 1; i >= 0; i--) {
+                    const eq = easterEggQueue[i];
+                    eq.delay--;
+                    const hop = -Math.abs(Math.sin(eq.delay * 0.45)) * 18;
+                    drawCharacterSprite(eq.x, eq.y, eq.charPreset, 1.15, hop);
+                    if (eq.delay <= 0) {
+                        spawnBombEffect(eq.x, eq.y, 16, 185, eq.charPreset);
+                        floatingTexts.push({ x: eq.x, y: eq.y - 54, text: `${eq.charPreset.name}!`, color: '#f9a8d4', life: 1.0 });
+                        state.coins += Math.round(getCurrentCastle().blockCoin * 2);
+                        saveState();
+                        updateHUD();
+                        easterEggQueue.splice(i, 1);
+                    }
+                }
+
+                // 하늘 & 구름
+                const skyGrad = ctx.createLinearGradient(0, 0, 0, groundY);
+                skyGrad.addColorStop(0, '#7dd3fc');
+                skyGrad.addColorStop(1, '#e0f2fe');
+                ctx.fillStyle = skyGrad;
+                ctx.fillRect(cameraX - 400, 0, canvas.width + 900, groundY);
+
+                // 지면
+                ctx.fillStyle = '#22c55e';
+                ctx.fillRect(cameraX - 400, groundY, canvas.width + 900, 26);
+                ctx.fillStyle = '#78350f';
+                ctx.fillRect(cameraX - 400, groundY + 26, canvas.width + 900, canvas.height);
+
+                // 성 그리기 (확대된 문 & 창문)
+                const c = getCurrentCastle();
+                for (const blk of castleBlocks) {
+                    ctx.fillStyle = blk.isGate ? '#451a03' : c.wall;
+                    ctx.strokeStyle = '#0f172a';
+                    ctx.lineWidth = 3;
+                    ctx.fillRect(blk.x, blk.y, blk.w, blk.h);
+                    ctx.strokeRect(blk.x, blk.y, blk.w, blk.h);
+
+                    // 큼직한 창문
+                    if (blk.isWindow && !blk.isGate) {
+                        ctx.fillStyle = '#fef08a';
+                        ctx.fillRect(blk.x + blk.w * 0.22, blk.y + blk.h * 0.2, blk.w * 0.56, blk.h * 0.55);
+                        ctx.strokeRect(blk.x + blk.w * 0.22, blk.y + blk.h * 0.2, blk.w * 0.56, blk.h * 0.55);
+                    }
+
+                    // 성가퀴(지붕)
+                    if (blk.isTop) {
+                        ctx.fillStyle = c.roof;
+                        ctx.fillRect(blk.x - 2, blk.y - 22, blk.w + 4, 22);
+                        ctx.strokeRect(blk.x - 2, blk.y - 22, blk.w + 4, 22);
+                    }
+                }
+
+                // 성문 아치 강조
+                if (castleBlocks.length > 0) {
+                    const gateBlocks = castleBlocks.filter(b => b.isGate);
+                    if (gateBlocks.length > 0) {
+                        const minX = Math.min(...gateBlocks.map(b => b.x));
+                        const maxX = Math.max(...gateBlocks.map(b => b.x + b.w));
+                        const minY = Math.min(...gateBlocks.map(b => b.y));
+                        ctx.fillStyle = '#292524';
+                        ctx.beginPath();
+                        ctx.arc((minX + maxX) / 2, minY + 45, (maxX - minX) * 0.42, Math.PI, 0);
+                        ctx.lineTo(maxX, groundY);
+                        ctx.lineTo(minX, groundY);
+                        ctx.closePath();
+                        ctx.fill();
+                    }
+                }
+
+                // 대포(발사대) 그리기 - 평범한 정석 대포 (차대 + 바퀴 + 포신)
+                const rad = (angleDeg * Math.PI) / 180;
+                const pivotX = playerX;
+                const pivotY = groundY - 38;
+
+                // 나무 차대 받침
+                ctx.save();
+                ctx.fillStyle = '#78350f';
+                ctx.strokeStyle = '#0f172a';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(pivotX - 42, groundY - 14);
+                ctx.lineTo(pivotX + 38, groundY - 14);
+                ctx.lineTo(pivotX + 26, pivotY + 4);
+                ctx.lineTo(pivotX - 28, pivotY + 4);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // 회전 포신
+                ctx.save();
+                ctx.translate(pivotX, pivotY);
+                ctx.rotate(-rad);
+
+                ctx.fillStyle = '#334155';
+                ctx.strokeStyle = '#0f172a';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(-10, -15);
+                ctx.lineTo(58, -18);
+                ctx.lineTo(58, 18);
+                ctx.lineTo(-10, 15);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // 포구 테두리
+                ctx.fillStyle = '#1e293b';
+                ctx.fillRect(54, -21, 11, 42);
+                ctx.strokeRect(54, -21, 11, 42);
+                ctx.restore();
+
+                // 차축 및 바퀴
+                for (const wx of [pivotX - 24, pivotX + 24]) {
+                    const wy = groundY - 16;
+                    ctx.fillStyle = '#92400e';
+                    ctx.beginPath();
+                    ctx.arc(wx, wy, 16, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    ctx.fillStyle = '#fde68a';
+                    ctx.beginPath();
+                    ctx.arc(wx, wy, 5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+                }
+                ctx.restore();
+
+                // 날아가는 폭탄 & 궤적 그리기
+                if (activeBomb) {
+                    if (activeBomb.trail.length > 1) {
+                        ctx.save();
+                        ctx.strokeStyle = activeBomb.lv === 16 ? 'rgba(244, 114, 182, 0.7)' : 'rgba(15, 23, 42, 0.35)';
+                        ctx.lineWidth = 5;
+                        ctx.beginPath();
+                        ctx.moveTo(activeBomb.trail[0].x, activeBomb.trail[0].y);
+                        for (let i = 1; i < activeBomb.trail.length; i++) {
+                            ctx.lineTo(activeBomb.trail[i].x, activeBomb.trail[i].y);
+                        }
+                        ctx.stroke();
+                        ctx.restore();
+                    }
+
+                    if (activeBomb.charPreset) {
+                        drawCharacterSprite(activeBomb.x, activeBomb.y, activeBomb.charPreset, 0.9, 0);
+                    } else {
+                        ctx.save();
+                        ctx.fillStyle = activeBomb.color;
+                        ctx.strokeStyle = '#0f172a';
+                        ctx.lineWidth = 3;
+                        ctx.beginPath();
+                        ctx.arc(activeBomb.x, activeBomb.y, 16, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.stroke();
+                        ctx.restore();
+                    }
+                }
+
+                // 충격파 링 업데이트 및 렌더
+                for (let i = shockwaves.length - 1; i >= 0; i--) {
+                    const sw = shockwaves[i];
+                    sw.r += (sw.maxR - sw.r) * 0.22;
+                    sw.alpha -= 0.045;
+                    if (sw.alpha <= 0) {
+                        shockwaves.splice(i, 1);
+                        continue;
+                    }
+                    ctx.save();
+                    ctx.globalAlpha = Math.max(0, sw.alpha);
+                    ctx.strokeStyle = sw.color;
+                    ctx.lineWidth = 6;
+                    ctx.beginPath();
+                    ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+
+                // 폭발 파티클 업데이트 및 렌더
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const p = particles[i];
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.vy += 0.35;
+                    p.life -= p.decay;
+                    if (p.life <= 0) {
+                        particles.splice(i, 1);
+                        continue;
+                    }
+                    ctx.save();
+                    ctx.globalAlpha = Math.max(0, p.life);
+                    ctx.fillStyle = p.color;
+                    ctx.strokeStyle = '#0f172a';
+                    ctx.lineWidth = 2;
+                    ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+                    ctx.strokeRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+                    ctx.restore();
+                }
+
+                // 월드 플로팅 텍스트 업데이트 및 렌더
+                for (let i = floatingTexts.length - 1; i >= 0; i--) {
+                    const ft = floatingTexts[i];
+                    ft.y -= 1.2;
+                    ft.life -= 0.018;
+                    if (ft.life <= 0) {
+                        floatingTexts.splice(i, 1);
+                        continue;
+                    }
+                    ctx.save();
+                    ctx.globalAlpha = Math.min(1, ft.life);
+                    ctx.font = 'bold 24px "Jua", sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.lineWidth = 5;
+                    ctx.strokeStyle = '#0f172a';
+                    ctx.strokeText(ft.text, ft.x, ft.y);
+                    ctx.fillStyle = ft.color;
+                    ctx.fillText(ft.text, ft.x, ft.y);
+                    ctx.restore();
+                }
+
+                ctx.restore();
+
+                // 현재 카메라 시점 기준 화면 중앙 상단 판정 팝업 (월드 좌표 translate 밖에서 렌더)
+                for (let i = screenTexts.length - 1; i >= 0; i--) {
+                    const st = screenTexts[i];
+                    st.y = Math.max(0.16, st.y - 0.0014);
+                    st.life -= 0.014;
+                    if (st.life <= 0) {
+                        screenTexts.splice(i, 1);
+                        continue;
+                    }
+                    ctx.save();
+                    ctx.globalAlpha = Math.min(1, st.life);
+                    ctx.font = '900 54px "Black Han Sans", "Jua", sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.lineWidth = 10;
+                    ctx.strokeStyle = '#0f172a';
+                    const px = canvas.width * st.x;
+                    const py = canvas.height * st.y;
+                    ctx.strokeText(st.text, px, py);
+                    ctx.fillStyle = st.color;
+                    ctx.fillText(st.text, px, py);
+                    ctx.restore();
+                }
+
+                // 거리 인디케이터 업데이트
+                const meters = Math.max(0, Math.round((playerX - castleCenterX) / 25));
+                document.getElementById('castle-dist-label').textContent = `◀ ${meters}m`;
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // ==========================================
+        // 6. UI, 모달, 조준 입력
+        // ==========================================
+        function updateHUD() {
+            const b = getCurrentBomb();
+            const c = getCurrentCastle();
+            document.getElementById('hud-coins').textContent = state.coins.toLocaleString();
+            document.getElementById('hud-bomb').textContent = `Lv.${b.lv} ${b.name}`;
+            document.getElementById('hud-castle').textContent = `Lv.${c.lv} ${c.name}`;
+
+            const eggText = document.getElementById('lobby-egg-text');
+            if (eggText) {
+                eggText.textContent = state.chiikawaUnlocked
+                    ? '비밀 이스터에그: 먼작귀 폭탄(Lv.16) 해금 완료!'
+                    : '비밀 이스터에그: 미발견 (각도 60°~89° 뒤쪽 발사로 탐사)';
+            }
+        }
+
+        function closeModal() {
+            document.getElementById('modal-backdrop').classList.add('hidden');
+        }
+
+        function openLobby() {
+            isPlaying = false;
+            isDraggingAim = false;
+            activeBomb = null;
+            cameraReturnDelay = 0;
+            easterEggQueue = [];
+            screenTexts = [];
+            document.getElementById('play-screen').classList.add('hidden');
+            document.getElementById('lobby-screen').classList.remove('hidden');
+            document.getElementById('exit-play-btn').classList.add('hidden');
+            updateHUD();
+        }
+
+        function openPlayScreen() {
+            document.getElementById('lobby-screen').classList.add('hidden');
+            document.getElementById('play-screen').classList.remove('hidden');
+            document.getElementById('exit-play-btn').classList.remove('hidden');
+            isPlaying = true;
+            resizeCanvas();
+            if (castleBlocks.length === 0) {
+                buildCastleWorld();
+            }
+            cameraX = playerX - canvas.width * 0.72;
+            updateCastleHpUI();
+        }
+
+        function openModal(type) {
+            const backdrop = document.getElementById('modal-backdrop');
+            const titleEl = document.getElementById('modal-title');
+            const bodyEl = document.getElementById('modal-body');
+            bodyEl.innerHTML = '';
+
+            if (type === 'upgrade') {
+                titleEl.textContent = '수리 / 강화';
+                const bombCost = Math.round(250 * Math.pow(1.55, state.bombUpgrades));
+                const castleCost = Math.round(300 * Math.pow(1.6, state.castleUpgrades));
+
+                bodyEl.innerHTML = `
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="border-3 border-slate-900 rounded-2xl p-4 bg-amber-50 shadow-[0_4px_0_#0f172a]">
+                            <div class="text-xl font-bold mb-1">폭탄 강화 (Lv.${state.bombUpgrades})</div>
+                            <p class="text-sm text-slate-600 mb-3">현재 배율: x${getBombUpgradeMult().toFixed(2)} (위력 & 반경 증가)</p>
+                            <button onclick="buyBombUpgrade(${bombCost})" class="game-btn w-full bg-amber-400 rounded-xl py-2.5 font-bold">
+                                강화하기 (${bombCost.toLocaleString()} 코인)
+                            </button>
+                        </div>
+                        <div class="border-3 border-slate-900 rounded-2xl p-4 bg-sky-50 shadow-[0_4px_0_#0f172a]">
+                            <div class="text-xl font-bold mb-1">성 강화 (Lv.${state.castleUpgrades})</div>
+                            <p class="text-sm text-slate-600 mb-3">현재 배율: x${getCastleUpgradeMult().toFixed(2)} (체력 & 코인 보상 증가)</p>
+                            <button onclick="buyCastleUpgrade(${castleCost})" class="game-btn w-full bg-sky-400 rounded-xl py-2.5 font-bold">
+                                강화하기 (${castleCost.toLocaleString()} 코인)
+                            </button>
+                        </div>
+                    </div>
+                `;
+            } else if (type === 'bombs') {
+                titleEl.textContent = '폭탄 도감 (16종)';
+                const grid = document.createElement('div');
+                grid.className = 'grid grid-cols-1 sm:grid-cols-2 gap-3';
+
+                BOMBS.forEach((b) => {
+                    const isSecretLocked = b.isEasterEgg && !state.chiikawaUnlocked && !state.unlockedBombs.includes(b.lv);
+                    const unlocked = state.unlockedBombs.includes(b.lv);
+                    const equipped = state.bombLv === b.lv;
+                    const card = document.createElement('div');
+                    card.className = 'border-3 border-slate-900 rounded-2xl p-4 bg-white shadow-[0_4px_0_#0f172a] flex flex-col justify-between gap-3';
+
+                    if (isSecretLocked) {
+                        card.innerHTML = `
+                            <div>
+                                <div class="flex items-center justify-between gap-2 mb-1">
+                                    <span class="font-bold text-lg text-pink-600">Lv.${b.lv} ??? (비밀 폭탄)</span>
+                                    <span class="text-xs bg-pink-100 text-pink-700 border border-slate-900 rounded-full px-2 py-0.5 font-bold">미발견</span>
+                                </div>
+                                <p class="text-sm text-slate-600">뒤쪽(60°~89°) 방향으로 발사해 호기심을 자극하면 해금됩니다.</p>
+                            </div>
+                        `;
+                    } else {
+                        let actionHtml = '';
+                        if (equipped) {
+                            actionHtml = `<button disabled class="w-full bg-emerald-500 text-white border-2 border-slate-900 rounded-xl py-2 font-bold">장착 중</button>`;
+                        } else if (unlocked) {
+                            actionHtml = `<button onclick="equipBomb(${b.lv})" class="game-btn w-full bg-emerald-300 rounded-xl py-2 font-bold">장착하기</button>`;
+                        } else {
+                            actionHtml = `<button onclick="buyBomb(${b.lv})" class="game-btn w-full bg-amber-300 rounded-xl py-2 font-bold">구매 (${b.cost.toLocaleString()} 코인)</button>`;
+                        }
+                        card.innerHTML = `
+                            <div>
+                                <div class="flex items-center justify-between gap-2 mb-1">
+                                    <span class="font-bold text-lg">Lv.${b.lv} ${b.name}</span>
+                                    <span class="inline-block w-4 h-4 rounded-full border-2 border-slate-900" style="background:${b.color}"></span>
+                                </div>
+                                <div class="text-xs text-slate-500 font-bold mb-1">${b.effect} · 반경 ${b.radius} · 위력 ${b.dmg}</div>
+                                <p class="text-sm text-slate-700">${b.desc}</p>
+                            </div>
+                            ${actionHtml}
+                        `;
+                    }
+                    grid.appendChild(card);
+                });
+                bodyEl.appendChild(grid);
+            } else if (type === 'castles') {
+                titleEl.textContent = '성 도감 (15종)';
+                const grid = document.createElement('div');
+                grid.className = 'grid grid-cols-1 sm:grid-cols-2 gap-3';
+
+                CASTLES.forEach((c, idx) => {
+                    const cost = idx === 0 ? 0 : Math.round(350 * Math.pow(2.15, idx));
+                    const unlocked = state.unlockedCastles.includes(c.lv);
+                    const equipped = state.castleLv === c.lv;
+                    const card = document.createElement('div');
+                    card.className = 'border-3 border-slate-900 rounded-2xl p-4 bg-white shadow-[0_4px_0_#0f172a] flex flex-col justify-between gap-3';
+
+                    let actionHtml = '';
+                    if (equipped) {
+                        actionHtml = `<button disabled class="w-full bg-indigo-500 text-white border-2 border-slate-900 rounded-xl py-2 font-bold">선택 중</button>`;
+                    } else if (unlocked) {
+                        actionHtml = `<button onclick="equipCastle(${c.lv})" class="game-btn w-full bg-sky-300 rounded-xl py-2 font-bold">이동하기</button>`;
+                    } else {
+                        actionHtml = `<button onclick="buyCastle(${c.lv}, ${cost})" class="game-btn w-full bg-amber-300 rounded-xl py-2 font-bold">해금 (${cost.toLocaleString()} 코인)</button>`;
+                    }
+
+                    card.innerHTML = `
+                        <div>
+                            <div class="flex items-center justify-between gap-2 mb-1">
+                                <span class="font-bold text-lg">Lv.${c.lv} ${c.name}</span>
+                                <span class="text-xs bg-slate-100 border border-slate-900 rounded-full px-2 py-0.5 font-bold">${Math.min(12, c.cols)}x${Math.min(5, c.rows)} 블럭</span>
+                            </div>
+                            <div class="text-xs text-slate-500 font-bold mb-1">기본 HP ${c.hp.toLocaleString()} · 블럭당 ${c.blockCoin.toLocaleString()} 코인</div>
+                            <p class="text-sm text-slate-700">${c.desc}</p>
+                        </div>
+                        ${actionHtml}
+                    `;
+                    grid.appendChild(card);
+                });
+                bodyEl.appendChild(grid);
+            }
+
+            backdrop.classList.remove('hidden');
+        }
+
+        function buyCastleUpgrade(cost) {
+            if (state.coins < cost) return showToast('코인이 부족합니다!');
+            state.coins -= cost;
+            state.castleUpgrades++;
+            saveState();
+            updateHUD();
+            buildCastleWorld();
+            openModal('upgrade');
+            showToast('성 강화 완료!');
+        }
+
+        function buyBombUpgrade(cost) {
+            if (state.coins < cost) return showToast('코인이 부족합니다!');
+            state.coins -= cost;
+            state.bombUpgrades++;
+            saveState();
+            updateHUD();
+            openModal('upgrade');
+            showToast('폭탄 강화 완료!');
+        }
+
+        function buyBomb(lv) {
+            const b = BOMBS.find(x => x.lv === lv);
+            if (!b || state.coins < b.cost) return showToast('코인이 부족합니다!');
+            state.coins -= b.cost;
+            if (!state.unlockedBombs.includes(lv)) state.unlockedBombs.push(lv);
+            state.bombLv = lv;
+            saveState();
+            updateHUD();
+            openModal('bombs');
+            showToast(`${b.name} 구매 및 장착!`);
+        }
+
+        function equipBomb(lv) {
+            state.bombLv = lv;
+            saveState();
+            updateHUD();
+            openModal('bombs');
+        }
+
+        function buyCastle(lv, cost) {
+            if (state.coins < cost) return showToast('코인이 부족합니다!');
+            state.coins -= cost;
+            if (!state.unlockedCastles.includes(lv)) state.unlockedCastles.push(lv);
+            state.castleLv = lv;
+            saveState();
+            updateHUD();
+            buildCastleWorld();
+            openModal('castles');
+        }
+
+        function equipCastle(lv) {
+            state.castleLv = lv;
+            saveState();
+            updateHUD();
+            buildCastleWorld();
+            openModal('castles');
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const box = document.getElementById('toast-box');
+            box.textContent = msg;
+            box.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => box.classList.add('hidden'), 2400);
+        }
+
+        // 마우스/터치 드래그 조준
+        function updateAimFromPointer(clientX, clientY) {
+            const rect = canvas.getBoundingClientRect();
+            const px = clientX - rect.left + cameraX;
+            const py = clientY - rect.top;
+            const originX = playerX;
+            const originY = groundY - 36;
+
+            const dx = px - originX;
+            const dy = originY - py;
+            let deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+            if (deg < 0) deg = 180;
+            deg = Math.max(60, Math.min(180, Math.round(deg)));
+
+            const dist = Math.hypot(dx, dy);
+            const pct = Math.max(20, Math.min(100, Math.round((dist / 360) * 100)));
+
+            angleDeg = deg;
+            powerPct = pct;
+            document.getElementById('angle-slider').value = deg;
+            document.getElementById('angle-value').textContent = `${deg}°`;
+            document.getElementById('power-slider').value = pct;
+            document.getElementById('power-value').textContent = `${pct}%`;
+        }
+
+        canvas.addEventListener('pointerdown', (e) => {
+            if (!isPlaying || activeBomb) return;
+            isDraggingAim = true;
+            updateAimFromPointer(e.clientX, e.clientY);
+        });
+        window.addEventListener('pointermove', (e) => {
+            if (!isDraggingAim) return;
+            updateAimFromPointer(e.clientX, e.clientY);
+        });
+        window.addEventListener('pointerup', () => {
+            isDraggingAim = false;
+        });
+
+        document.getElementById('angle-slider').addEventListener('input', (e) => {
+            angleDeg = Number(e.target.value);
+            document.getElementById('angle-value').textContent = `${angleDeg}°`;
+        });
+        document.getElementById('power-slider').addEventListener('input', (e) => {
+            powerPct = Number(e.target.value);
+            document.getElementById('power-value').textContent = `${powerPct}%`;
+        });
+
+        // 팁 로테이션
+        let tipIdx = 0;
+        function rotateTips() {
+            document.getElementById('lobby-tip-text').textContent = TIPS[tipIdx % TIPS.length];
+            tipIdx++;
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        window.onload = () => {
+            loadState();
+            resizeCanvas();
+            buildCastleWorld();
+            updateHUD();
+            rotateTips();
+            setInterval(rotateTips, 4500);
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
