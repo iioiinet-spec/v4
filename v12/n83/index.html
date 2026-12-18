@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>크롬 공룡 게임 (집 확률 축소 · 550점 새 2배 · 700점 물웅덩이 가속)</title>
+  <title>크롬 공룡 게임 (시작 속도 3)</title>
   <style>
     * {
       box-sizing: border-box;
@@ -70,7 +70,10 @@
       <span><kbd>Space</kbd> / <kbd>↑</kbd> : 점프 &amp; 지상 복귀</span>
       <span><kbd>↓</kbd> + <kbd>Space</kbd> / <kbd>↑</kbd> : <strong>점프 부스트</strong></span>
       <span><kbd>X</kbd> / <kbd>Shift</kbd> : <strong>땅 밑 진입 (400점+ 집 통과)</strong></span>
-      <span><kbd>700점+</kbd> : <strong>물웅덩이 밟으면 속도 1.1배</strong></span>
+      <span><kbd>시작 속도</kbd> : <strong>3.0</strong></span>
+      <span><kbd>초기 빈도</kbd> : <strong>0.55x</strong></span>
+      <span><kbd>250점</kbd> : <strong>틱 증가폭(1.00003) x2</strong></span>
+      <span><kbd>200점</kbd> : <strong>랜덤 아이템</strong></span>
       <span><kbd>R</kbd> : 재시작</span>
     </div>
   </div>
@@ -87,17 +90,33 @@
     const FAST_FALL_GRAVITY = 1.65;
     const UNDERGROUND_MAX_FRAMES = 84;
     const HOUSE_TOP_HITBOX_EXTENSION = 95;
-    const MAX_SPEED = 24.0;
-    const HIGH_SCORE_KEY = "chrome_dino_high_score_v8";
+    const BASE_SPEED = 3.0;
+    const MAX_SPEED = 45.0;
+    const INITIAL_SPAWN_FREQUENCY = 0.55;
+    const BASE_TICK_GROWTH_STEP = 0.00003; // 기본 매 틱 증가분 (1 + 0.00003 = 1.00003배)
+    const MAX_TICK_GROWTH_STEP = 0.05;
+    const MAX_FREQUENCY_MULTIPLIER = 30.0;
+    const HIGH_SCORE_KEY = "chrome_dino_high_score_v17";
 
     let state = "READY"; // READY | PLAYING | GAMEOVER
     let score = 0;
     let highScore = Number(localStorage.getItem(HIGH_SCORE_KEY) || 0);
-    let speed = 6.5;
+    let speed = BASE_SPEED;
+    let tickGrowthRate = BASE_TICK_GROWTH_STEP;
+    let tickFrequencyMultiplier = 1.0;
+    let speedFrequencyMultiplier = 1.0;
+    let milestoneFrequencyMultiplier = 1.0;
+    let lastTickGrowthMilestone = 0;
+    let lastSpeedFrequencyStep = 0;
+    let lastSpeedMilestone = 0;
+    let lastFrequencyMilestone = 0;
+    let lastItemMilestone = 0;
+    let hasShield = false;
     let frameCount = 0;
     let obstacleTimer = 0;
     let groundOffset = 0;
-    let speedBoostBannerTimer = 0;
+    let bannerText = "";
+    let bannerTimer = 0;
 
     const dino = {
       x: 60,
@@ -147,7 +166,9 @@
           const usedSuperJump = this.isDucking;
           this.vy = usedSuperJump ? SUPER_JUMP_FORCE : JUMP_FORCE;
           this.isSuperJump = usedSuperJump;
-          this.canUseUndergroundSkill = usedSuperJump;
+          if (usedSuperJump) {
+            this.canUseUndergroundSkill = true;
+          }
           this.isGrounded = false;
           this.isDucking = false;
         }
@@ -155,7 +176,7 @@
 
       activateUndergroundSkill() {
         if (state !== "PLAYING") return;
-        if (!this.isGrounded && !this.isUnderground && this.isSuperJump && this.canUseUndergroundSkill) {
+        if (!this.isGrounded && !this.isUnderground && this.canUseUndergroundSkill) {
           this.isUnderground = true;
           this.canUseUndergroundSkill = false;
           this.isDucking = false;
@@ -245,6 +266,12 @@
             ctx.fillRect(this.x + 24, topY + 20, 6, 5);
           }
 
+          if (hasShield) {
+            ctx.strokeStyle = "#3b7a57";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(this.x - 10, topY - 2, this.currentWidth + 12, h + 4);
+          }
+
           ctx.restore();
           return;
         }
@@ -281,7 +308,7 @@
             ctx.fillRect(this.x + 25, topY + 4, 4, 4);
           }
 
-          if (!this.isGrounded && this.isSuperJump) {
+          if (!this.isGrounded && (this.isSuperJump || this.canUseUndergroundSkill)) {
             ctx.fillStyle = this.canUseUndergroundSkill ? "#222222" : "#777777";
             ctx.fillRect(this.x + 11, topY + 48, 20, 2);
             ctx.fillRect(this.x + 14, topY + 52, 14, 2);
@@ -300,16 +327,130 @@
           }
         }
 
+        if (hasShield) {
+          ctx.strokeStyle = "#3b7a57";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(this.x - 10, topY - 4, this.currentWidth + 12, h + 6);
+        }
+
         ctx.restore();
       }
     };
 
     const obstacles = [];
+    const items = [];
     const clouds = [
       { x: 180, y: 48, speedFactor: 0.2 },
       { x: 460, y: 32, speedFactor: 0.15 },
       { x: 710, y: 60, speedFactor: 0.25 }
     ];
+
+    function getTotalFrequencyMultiplier() {
+      return Math.min(
+        MAX_FREQUENCY_MULTIPLIER,
+        Number(
+          (
+            INITIAL_SPAWN_FREQUENCY *
+            tickFrequencyMultiplier *
+            speedFrequencyMultiplier *
+            milestoneFrequencyMultiplier
+          ).toFixed(6)
+        )
+      );
+    }
+
+    function showBanner(text) {
+      bannerText = text;
+      bannerTimer = 55;
+    }
+
+    function spawnRandomItem() {
+      const kinds = ["super_charge", "bonus_points", "shield"];
+      const kind = kinds[Math.floor(Math.random() * kinds.length)];
+      const yPos = GROUND_Y - (26 + Math.floor(Math.random() * 42));
+      items.push({
+        kind,
+        x: canvas.width + 30,
+        y: yPos,
+        width: 22,
+        height: 22,
+        bobPhase: Math.random() * Math.PI * 2
+      });
+    }
+
+    function collectItem(item) {
+      if (item.kind === "super_charge") {
+        dino.canUseUndergroundSkill = true;
+        showBanner("ITEM! UNDERGROUND SKILL READY");
+      } else if (item.kind === "bonus_points") {
+        score += 100;
+        showBanner("ITEM! +100 BONUS PTS");
+      } else if (item.kind === "shield") {
+        hasShield = true;
+        showBanner("ITEM! SHIELD ACTIVATED");
+      }
+    }
+
+    function syncSpeedFrequencyScaling() {
+      const currentSpeedStep = Math.max(0, Math.floor(speed - BASE_SPEED));
+      if (currentSpeedStep > lastSpeedFrequencyStep) {
+        const gainedSteps = currentSpeedStep - lastSpeedFrequencyStep;
+        lastSpeedFrequencyStep = currentSpeedStep;
+        speedFrequencyMultiplier = Number((speedFrequencyMultiplier * Math.pow(1.1, gainedSteps)).toFixed(4));
+        showBanner(`SPD +${gainedSteps}! SPAWN x1.1`);
+      }
+    }
+
+    function applyScoreMilestones() {
+      const currentScoreInt = Math.floor(score);
+
+      const tickGrowthMilestone = Math.floor(currentScoreInt / 250);
+      if (tickGrowthMilestone > lastTickGrowthMilestone) {
+        const steps = tickGrowthMilestone - lastTickGrowthMilestone;
+        lastTickGrowthMilestone = tickGrowthMilestone;
+        tickGrowthRate = Math.min(
+          MAX_TICK_GROWTH_STEP,
+          Number((tickGrowthRate * Math.pow(2, steps)).toFixed(8))
+        );
+        showBanner(`${tickGrowthMilestone * 250}PTS! TICK GROWTH x2`);
+      }
+
+      const itemMilestone = Math.floor(currentScoreInt / 200);
+      if (itemMilestone > lastItemMilestone) {
+        lastItemMilestone = itemMilestone;
+        spawnRandomItem();
+      }
+
+      const speedMilestone = Math.floor(currentScoreInt / 100);
+      if (speedMilestone > lastSpeedMilestone) {
+        const steps = speedMilestone - lastSpeedMilestone;
+        lastSpeedMilestone = speedMilestone;
+        speed = Math.min(MAX_SPEED, Number((speed * Math.pow(1.15, steps)).toFixed(4)));
+        syncSpeedFrequencyScaling();
+        showBanner(`${speedMilestone * 100}PTS! SPEED x1.15`);
+      }
+
+      const freqMilestone = Math.floor(currentScoreInt / 1000);
+      if (freqMilestone > lastFrequencyMilestone) {
+        const freqSteps = freqMilestone - lastFrequencyMilestone;
+        lastFrequencyMilestone = freqMilestone;
+        milestoneFrequencyMultiplier = Number(
+          (milestoneFrequencyMultiplier * Math.pow(1.5, freqSteps)).toFixed(4)
+        );
+        showBanner(`${freqMilestone * 1000}PTS! SPAWN RATE x1.5`);
+      }
+    }
+
+    function handleObstacleHit(obs) {
+      if (hasShield && obs.type !== "small_house") {
+        hasShield = false;
+        showBanner("SHIELD BLOCKED HIT!");
+        const idx = obstacles.indexOf(obs);
+        if (idx !== -1) obstacles.splice(idx, 1);
+        return;
+      }
+      gameOver();
+    }
 
     function hasActiveSmallHouse() {
       return obstacles.some((obs) => obs.type === "small_house");
@@ -357,11 +498,10 @@
 
     function spawnObstacle() {
       const roll = Math.random();
-      const houseChance = 0.07; // 기존 0.18에서 축소
+      const houseChance = 0.07;
       const birdStart = houseChance;
-      const birdEnd = score >= 550 ? birdStart + 0.52 : birdStart + 0.26; // 550점부터 새 등장 확률 2배
+      const birdEnd = score >= 550 ? birdStart + 0.52 : birdStart + 0.26;
 
-      // 400점 이상: 작은 집 등장 (낮은 확률)
       if (score >= 400 && roll < houseChance) {
         obstacles.push({
           type: "small_house",
@@ -373,7 +513,6 @@
         return;
       }
 
-      // 작은 집이 나오지 않을 때: 땅 밑에도 선인장 등장
       if (!hasActiveSmallHouse() && score >= 100 && Math.random() < 0.34) {
         const ugHeight = 28 + Math.floor(Math.random() * 10);
         obstacles.push({
@@ -385,13 +524,11 @@
         });
       }
 
-      // 새 3종 (550점부터 등장 확률 2배)
       if (score >= 220 && roll >= birdStart && roll < birdEnd) {
         spawnBird();
         return;
       }
 
-      // 700점 이상: 물웅덩이 등장 (밟으면 속도 1.1배 증가)
       if (score >= 700 && Math.random() < 0.24) {
         obstacles.push({
           type: "puddle",
@@ -404,7 +541,6 @@
         return;
       }
 
-      // 120점 이상: 거대 선인장 등장
       if (score >= 120 && roll >= birdEnd && roll < birdEnd + 0.18) {
         obstacles.push({
           type: "giant_cactus",
@@ -416,7 +552,6 @@
         return;
       }
 
-      // 기본 선인장 그룹 생성
       const clusterCount = Math.random() < 0.35 ? 2 : 1;
       const singleWidth = 18;
       const height = 34 + Math.floor(Math.random() * 14);
@@ -444,11 +579,23 @@
     function startGame() {
       state = "PLAYING";
       score = 0;
-      speed = 6.5;
+      speed = BASE_SPEED;
+      tickGrowthRate = BASE_TICK_GROWTH_STEP;
+      tickFrequencyMultiplier = 1.0;
+      speedFrequencyMultiplier = 1.0;
+      milestoneFrequencyMultiplier = 1.0;
+      lastTickGrowthMilestone = 0;
+      lastSpeedFrequencyStep = 0;
+      lastSpeedMilestone = 0;
+      lastFrequencyMilestone = 0;
+      lastItemMilestone = 0;
+      hasShield = false;
       frameCount = 0;
-      obstacleTimer = 35;
-      speedBoostBannerTimer = 0;
+      obstacleTimer = 75;
+      bannerText = "";
+      bannerTimer = 0;
       obstacles.length = 0;
+      items.length = 0;
       dino.y = GROUND_Y;
       dino.vy = 0;
       dino.isGrounded = true;
@@ -480,14 +627,44 @@
       }
     }
 
+    function updateItems() {
+      const dinoBox = dino.getHitbox();
+
+      for (let i = items.length - 1; i >= 0; i--) {
+        const item = items[i];
+        item.x -= speed * 0.95;
+        item.bobPhase += 0.1;
+        const drawY = item.y + Math.sin(item.bobPhase) * 4;
+
+        const itemBox = {
+          x: item.x,
+          y: drawY,
+          width: item.width,
+          height: item.height
+        };
+
+        if (!dino.isUnderground && isColliding(dinoBox, itemBox)) {
+          collectItem(item);
+          items.splice(i, 1);
+          continue;
+        }
+
+        if (item.x + item.width < -30) {
+          items.splice(i, 1);
+        }
+      }
+    }
+
     function updateObstacles() {
       if (obstacleTimer > 0) {
         obstacleTimer--;
       } else {
         spawnObstacle();
-        const minGap = Math.max(66, Math.floor(104 - speed * 2));
-        const maxGap = minGap + 55;
-        obstacleTimer = minGap + Math.floor(Math.random() * (maxGap - minGap));
+        const totalFreq = getTotalFrequencyMultiplier();
+        const baseMinGap = 62;
+        const baseMaxGap = 115;
+        const rawGap = baseMinGap + Math.floor(Math.random() * (baseMaxGap - baseMinGap));
+        obstacleTimer = Math.max(8, Math.floor(rawGap / totalFreq));
       }
 
       const dinoBox = dino.getHitbox();
@@ -514,7 +691,6 @@
           obs.y = obs.baseY + Math.sin(obs.phase) * 24;
         }
 
-        // 물웅덩이: 지상에 있을 때 밟으면 속도 1.1배 증가
         if (obs.type === "puddle") {
           if (!dino.isUnderground && !obs.triggered) {
             const puddleBox = {
@@ -525,8 +701,9 @@
             };
             if (isColliding(dinoBox, puddleBox)) {
               obs.triggered = true;
-              speed = Math.min(MAX_SPEED, Number((speed * 1.1).toFixed(3)));
-              speedBoostBannerTimer = 45;
+              speed = Math.min(MAX_SPEED, Number((speed * 1.1).toFixed(4)));
+              syncSpeedFrequencyScaling();
+              showBanner("PUDDLE BOOST! SPEED x1.1");
             }
           }
         } else if (obs.type === "underground_cactus") {
@@ -538,7 +715,7 @@
               height: obs.height - 3
             };
             if (isColliding(dinoBox, ugBox)) {
-              gameOver();
+              handleObstacleHit(obs);
               break;
             }
           }
@@ -577,7 +754,7 @@
           }
 
           if (isColliding(dinoBox, obsBox)) {
-            gameOver();
+            handleObstacleHit(obs);
             break;
           }
         }
@@ -592,15 +769,21 @@
       frameCount++;
       updateClouds();
 
-      if (speedBoostBannerTimer > 0) {
-        speedBoostBannerTimer--;
+      if (bannerTimer > 0) {
+        bannerTimer--;
       }
 
       if (state === "PLAYING") {
-        score += 0.14 * (speed / 6.5);
-        speed = Math.min(MAX_SPEED, speed + 0.0012);
+        tickFrequencyMultiplier = Math.min(
+          MAX_FREQUENCY_MULTIPLIER,
+          tickFrequencyMultiplier * (1 + tickGrowthRate)
+        );
+
+        score += 0.14 * (speed / BASE_SPEED);
+        applyScoreMilestones();
         groundOffset = (groundOffset + speed) % 24;
         dino.update();
+        updateItems();
         updateObstacles();
       } else if (state === "GAMEOVER") {
         dino.update();
@@ -643,6 +826,26 @@
       for (const c of clouds) {
         ctx.fillRect(c.x, c.y, 38, 10);
         ctx.fillRect(c.x + 8, c.y - 6, 20, 8);
+      }
+      ctx.restore();
+    }
+
+    function drawItems() {
+      ctx.save();
+      for (const item of items) {
+        const drawY = item.y + Math.sin(item.bobPhase) * 4;
+        ctx.strokeStyle = "#3b6998";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(item.x, drawY, item.width, item.height);
+
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(item.x + 2, drawY + 2, item.width - 4, item.height - 4);
+
+        ctx.fillStyle = "#2f5d8a";
+        ctx.font = "bold 13px 'Courier New', Courier, monospace";
+        ctx.textAlign = "center";
+        const symbol = item.kind === "super_charge" ? "X" : item.kind === "bonus_points" ? "+" : "S";
+        ctx.fillText(symbol, item.x + item.width / 2, drawY + 16);
       }
       ctx.restore();
     }
@@ -773,26 +976,27 @@
     function drawHUD() {
       ctx.save();
       ctx.fillStyle = "#535353";
-      ctx.font = "bold 15px 'Courier New', Courier, monospace";
+      ctx.font = "bold 14px 'Courier New', Courier, monospace";
 
       ctx.textAlign = "left";
       if (dino.isUnderground) {
         const remainRatio = Math.max(0, dino.undergroundTimer / UNDERGROUND_MAX_FRAMES);
         ctx.fillText(`UNDERGROUND: ${Math.ceil(remainRatio * 100)}%`, 20, 30);
         ctx.fillRect(20, 36, Math.floor(120 * remainRatio), 4);
-      } else if (dino.canUseUndergroundSkill) {
-        ctx.fillText("SKILL READY [X / SHIFT]", 20, 30);
       } else {
-        ctx.fillStyle = "#9c9c9c";
-        ctx.fillText(`SPD x${(speed / 6.5).toFixed(2)}  SKILL: BOOST + [X]`, 20, 30);
+        const parts = [`SPD ${speed.toFixed(1)}`, `SPAWN x${getTotalFrequencyMultiplier().toFixed(2)}`];
+        if (dino.canUseUndergroundSkill) parts.push("SKILL[X]");
+        if (hasShield) parts.push("SHIELD");
+        ctx.fillText(parts.join(" | "), 20, 30);
       }
 
-      if (speedBoostBannerTimer > 0) {
-        ctx.fillStyle = "#3b6998";
-        ctx.fillText("PUDDLE BOOST! SPEED x1.1", 20, 56);
+      if (bannerTimer > 0 && bannerText) {
+        ctx.fillStyle = "#2f5d8a";
+        ctx.fillText(bannerText, 20, 54);
       }
 
       ctx.fillStyle = "#535353";
+      ctx.font = "bold 16px 'Courier New', Courier, monospace";
       ctx.textAlign = "right";
       const currentFormatted = String(Math.floor(score)).padStart(5, "0");
       const hiFormatted = String(highScore).padStart(5, "0");
@@ -824,6 +1028,7 @@
       drawClouds();
       drawGround();
       drawObstacles();
+      drawItems();
       dino.draw();
       drawHUD();
     }
