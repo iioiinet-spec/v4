@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>잼못타 - 정밀 점프 & 발판 통과 방지 에디션</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at top, #13182b 0%, #06080f 100%);
+    color: #f8fafc;
+    font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    overflow: hidden;
+    user-select: none;
+  }
+  #top-hud {
+    width: 920px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 11px 20px;
+    background: rgba(15, 19, 34, 0.96);
+    border: 2px solid #2e3a5e;
+    border-bottom: none;
+    border-radius: 12px 12px 0 0;
+    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.5);
+  }
+  .badge {
+    font-size: 14px;
+    font-weight: 700;
+    color: #cbd5e1;
+  }
+  .badge span {
+    color: #38bdf8;
+    font-size: 16px;
+    font-weight: 900;
+  }
+  #roast {
+    color: #ff4d6d;
+    font-weight: 900;
+    font-size: 15px;
+    max-width: 470px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+    text-shadow: 0 0 12px rgba(255, 77, 109, 0.25);
+  }
+  canvas {
+    border: 2px solid #2e3a5e;
+    border-radius: 0 0 12px 12px;
+    background: #080b14;
+    cursor: grab;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.9);
+  }
+  canvas:active {
+    cursor: grabbing;
+  }
+  #controls-bar {
+    margin-top: 10px;
+    font-size: 12.5px;
+    color: #94a3b8;
+  }
+</style>
+</head>
+<body>
+
+<div id="top-hud">
+  <div class="badge">스테이지: <span id="stage-val">1</span> / 18</div>
+  <div id="roast">점프력 하향! 신중하게 각 재고 뛰어봐 ㅋㅋ</div>
+  <div class="badge">데스: <span id="death-val">0</span></div>
+</div>
+<canvas id="game" width="920" height="630"></canvas>
+<div id="controls-bar">이동: [WASD / 방향키] &nbsp;|&nbsp; 점프: [Space] &nbsp;|&nbsp; 시점 회전: [마우스 드래그 또는 Q / E] &nbsp;|&nbsp; 리셋: [R]</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const stageEl = document.getElementById('stage-val');
+const deathEl = document.getElementById('death-val');
+const roastEl = document.getElementById('roast');
+
+const roasts = [
+  "ㅋㅋ 빨간 킬파트 키스했네",
+  "점프가 살짝 모자랐죠? ㅋㅋ",
+  "이 정도 점프도 못 하면 잼민이 확정!",
+  "Q/E나 마우스 드래그로 돌려보면서 점프해야지 ㅋㅋ",
+  "체크포인트 바로 앞에서 미끄러졌네 ㅋㅋ",
+  "중력 테스트 100점 드립니다~",
+  "점프 패드 타고 날아갔다가 떨어졌죠? ㅋㅋ"
+];
+
+const WALL_R = 135;
+const STAGE_H = 56;
+const TOTAL_STAGES = 18;
+
+let deaths = 0;
+let currentStage = 1;
+let checkpointStage = 1;
+let cleared = false;
+let animPhase = 0;
+let hurtTimer = 0;
+
+let camYaw = 0;
+let camPitch = 0.36;
+let camDist = 215;
+let camPos = { x: 0, y: 75, z: 230 };
+let camLook = { x: 0, y: 35, z: 20 };
+let dragging = false;
+let lastMouseX = 0;
+let lastMouseY = 0;
+
+const player = {
+  x: 0,
+  y: 4,
+  z: WALL_R - 35,
+  vx: 0,
+  vy: 0,
+  vz: 0,
+  w: 15,
+  h: 28,
+  d: 15,
+  grounded: false,
+  facingYaw: Math.PI,
+  invuln: 0
+};
+
+// 낮아진 이동 속도와 점프력 설정
+const GRAVITY = -0.52;
+const MOVE_ACCEL = 0.65;
+const MAX_SPEED = 3.3;
+const JUMP_VEL = 9.4;
+const PAD_VEL = 13.8;
+const keys = {};
+
+const parts = [];
+
+function addBox(x, y, z, w, h, d, type, stage) {
+  parts.push({ x, y, z, w, h, d, type, stage });
+}
+
+function generateTower() {
+  parts.length = 0;
+
+  // 시작 발판
+  addBox(0, -6, WALL_R - 35, 110, 12, 72, 'normal', 1);
+
+  // 외곽 사각 경계 벽
+  for (let s = 1; s <= TOTAL_STAGES; s++) {
+    const wy = (s - 1) * STAGE_H + STAGE_H / 2 - 6;
+    const wallThick = 12;
+    const span = WALL_R * 2 + wallThick * 2;
+
+    addBox(0, wy, -WALL_R - wallThick / 2, span, STAGE_H, wallThick, 'wall', s);
+    addBox(0, wy, WALL_R + wallThick / 2, span, STAGE_H, wallThick, 'wall', s);
+    addBox(WALL_R + wallThick / 2, wy, 0, wallThick, STAGE_H, WALL_R * 2, 'wall', s);
+    addBox(-WALL_R - wallThick / 2, wy, 0, wallThick, STAGE_H, WALL_R * 2, 'wall', s);
+  }
+
+  // 낮아진 점프력에 맞춰 도달 가능한 간격의 네모 궤도 발판 배치
+  const innerRing = [
+    { x: 0, z: WALL_R - 34 },
+    { x: WALL_R - 34, z: WALL_R * 0.42 },
+    { x: WALL_R - 34, z: -WALL_R * 0.42 },
+    { x: 0, z: -(WALL_R - 34) },
+    { x: -(WALL_R - 34), z: -WALL_R * 0.42 },
+    { x: -(WALL_R - 34), z: WALL_R * 0.42 }
+  ];
+
+  for (let s = 1; s < TOTAL_STAGES; s++) {
+    const baseY = (s - 1) * STAGE_H;
+
+    for (let i = 0; i < 4; i++) {
+      const idx = (i + (s % innerRing.length)) % innerRing.length;
+      const pt = innerRing[idx];
+      const py = baseY + ((i + 1) / 4) * STAGE_H - 5;
+
+      // 밟으면 사라지는 발판(fake) 제거 — 일반, 킬파트, 점프패드, 체크포인트만 사용
+      let type = 'normal';
+      if (s >= 2 && i === 2 && s % 2 === 1) type = 'kill';
+      else if (s >= 4 && i === 0 && s % 4 === 0) type = 'pad';
+
+      const w = type === 'pad' ? 34 : 46;
+      const d = type === 'pad' ? 34 : 46;
+      addBox(pt.x, py, pt.z, w, 10, d, type, s);
+
+      if (s >= 2 && i === 0 && s % 3 === 1 && type !== 'pad') {
+        addBox(pt.x, py + 9, pt.z, 11, 8, 11, 'kill', s);
+      }
+    }
+
+    if ((s + 1) % 3 === 0) {
+      const cpY = s * STAGE_H - 5;
+      addBox(0, cpY, WALL_R - 35, 86, 12, 56, 'cp', s + 1);
+    }
+  }
+
+  const topY = (TOTAL_STAGES - 1) * STAGE_H - 5;
+  addBox(0, topY, WALL_R - 35, 110, 14, 64, 'goal', TOTAL_STAGES);
+}
+
+generateTower();
+
+function respawn(msg) {
+  deaths++;
+  hurtTimer = 22;
+  deathEl.innerText = deaths;
+  roastEl.innerText = msg || roasts[Math.floor(Math.random() * roasts.length)];
+
+  const cpY = (checkpointStage - 1) * STAGE_H + 8;
+  player.x = 0;
+  player.y = cpY;
+  player.z = WALL_R - 35;
+  player.vx = 0;
+  player.vy = 0;
+  player.vz = 0;
+  player.grounded = false;
+  player.invuln = 20;
+}
+
+canvas.addEventListener('mousedown', e => {
+  dragging = true;
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
+});
+
+window.addEventListener('mouseup', () => dragging = false);
+
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lastMouseX;
+  const dy = e.clientY - lastMouseY;
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
+
+  camYaw -= dx * 0.008;
+  camPitch = Math.max(0.14, Math.min(0.95, camPitch + dy * 0.006));
+});
+
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'KeyR') respawn("자진 리셋 굿 ㅋㅋ");
+});
+window.addEventListener('keyup', e => keys[e.code] = false);
+
+function update() {
+  if (cleared) return;
+  if (player.invuln > 0) player.invuln--;
+  if (hurtTimer > 0) hurtTimer--;
+
+  if (keys['KeyQ']) camYaw += 0.035;
+  if (keys['KeyE']) camYaw -= 0.035;
+
+  let forwardIn = 0;
+  let rightIn = 0;
+  if (keys['KeyW'] || keys['ArrowUp']) forwardIn += 1;
+  if (keys['KeyS'] || keys['ArrowDown']) forwardIn -= 1;
+  if (keys['KeyD'] || keys['ArrowRight']) rightIn += 1;
+  if (keys['KeyA'] || keys['ArrowLeft']) rightIn -= 1;
+
+  const fwdX = -Math.sin(camYaw);
+  const fwdZ = -Math.cos(camYaw);
+  const rgtX = Math.cos(camYaw);
+  const rgtZ = -Math.sin(camYaw);
+
+  let wishX = fwdX * forwardIn + rgtX * rightIn;
+  let wishZ = fwdZ * forwardIn + rgtZ * rightIn;
+  const len = Math.hypot(wishX, wishZ);
+  if (len > 0) {
+    wishX /= len;
+    wishZ /= len;
+    player.vx += wishX * MOVE_ACCEL;
+    player.vz += wishZ * MOVE_ACCEL;
+    player.facingYaw = Math.atan2(wishX, wishZ);
+    animPhase += 0.22;
+  } else {
+    player.vx *= 0.74;
+    player.vz *= 0.74;
+    animPhase *= 0.8;
+  }
+
+  const horizSpeed = Math.hypot(player.vx, player.vz);
+  if (horizSpeed > MAX_SPEED) {
+    player.vx = (player.vx / horizSpeed) * MAX_SPEED;
+    player.vz = (player.vz / horizSpeed) * MAX_SPEED;
+  }
+
+  if (keys['Space'] && player.grounded) {
+    player.vy = JUMP_VEL;
+    player.grounded = false;
+  }
+
+  const prevY = player.y;
+  player.vy += GRAVITY;
+  player.x += player.vx;
+  player.y += player.vy;
+  player.z += player.vz;
+  player.grounded = false;
+
+  // 바깥쪽 사각 외벽 경계 제한
+  const maxBound = WALL_R - player.w / 2 - 2;
+  if (player.x > maxBound) {
+    player.x = maxBound;
+    if (player.vx > 0) player.vx = 0;
+  } else if (player.x < -maxBound) {
+    player.x = -maxBound;
+    if (player.vx < 0) player.vx = 0;
+  }
+  if (player.z > maxBound) {
+    player.z = maxBound;
+    if (player.vz > 0) player.vz = 0;
+  } else if (player.z < -maxBound) {
+    player.z = -maxBound;
+    if (player.vz < 0) player.vz = 0;
+  }
+
+  // 모든 발판(normal, kill, pad, cp, goal)은 통과되지 않는 솔리드 충돌 처리
+  for (const p of parts) {
+    if (p.type === 'wall') continue;
+
+    const halfW = p.w / 2 + player.w / 2;
+    const halfD = p.d / 2 + player.d / 2;
+    const withinXZ = Math.abs(player.x - p.x) < halfW && Math.abs(player.z - p.z) < halfD;
+
+    const topY = p.y + p.h / 2;
+    const botY = p.y - p.h / 2;
+
+    if (withinXZ) {
+      // 위에서 착지
+      if (player.vy <= 0 && prevY >= topY - 5 && player.y <= topY + 2) {
+        if (p.type === 'kill' && player.invuln === 0) {
+          respawn("킬파트에 닿고 튕겨나감 ㅋㅋ");
+          return;
+        }
+        if (p.type === 'pad') {
+          player.y = topY;
+          player.vy = PAD_VEL;
+          player.grounded = false;
+          roastEl.innerText = "점프 패드 발사! 착지 조심 ㅋㅋ";
+          continue;
+        }
+        player.y = topY;
+        player.vy = 0;
+        player.grounded = true;
+
+        if (p.type === 'cp' && p.stage > checkpointStage) {
+          checkpointStage = p.stage;
+          roastEl.innerText = `${checkpointStage}스테이지 체크포인트 세이브!`;
+        }
+        if (p.type === 'goal') {
+          cleared = true;
+          roastEl.innerText = `잼못타 클리어! 총 ${deaths}데스 ㅋㅋ`;
+        }
+      }
+      // 아래에서 위로 점프하다 발판 밑면에 머리가 부딪히는 경우 통과 방지
+      else if (player.vy > 0 && player.y + player.h >= botY && player.y + player.h - player.vy <= botY + 6) {
+        if (p.type === 'kill' && player.invuln === 0) {
+          respawn("킬파트 밑면 박치기 ㅋㅋ");
+          return;
+        }
+        player.y = botY - player.h;
+        player.vy = 0;
+      }
+      // 옆면 충돌(통과 불가)
+      else if (player.y < topY - 1 && player.y + player.h > botY + 1) {
+        if (p.type === 'kill' && player.invuln === 0) {
+          respawn("킬파트 옆구리 박치기 ㅋㅋ");
+          return;
+        }
+        const dx = player.x - p.x;
+        const dz = player.z - p.z;
+        const penX = halfW - Math.abs(dx);
+        const penZ = halfD - Math.abs(dz);
+        if (penX < penZ) {
+          player.x += dx >= 0 ? penX : -penX;
+          player.vx = 0;
+        } else {
+          player.z += dz >= 0 ? penZ : -penZ;
+          player.vz = 0;
+        }
+      }
+    }
+  }
+
+  const floorLimit = (checkpointStage - 1) * STAGE_H - 85;
+  if (player.y < floorLimit) {
+    respawn();
+  }
+
+  currentStage = Math.min(
+    TOTAL_STAGES,
+    Math.max(1, Math.floor(player.y / STAGE_H) + 1)
+  );
+  stageEl.innerText = currentStage;
+
+  const targetLookX = player.x * 0.35;
+  const targetLookY = player.y + 26;
+  const targetLookZ = player.z * 0.35;
+
+  camLook.x += (targetLookX - camLook.x) * 0.14;
+  camLook.y += (targetLookY - camLook.y) * 0.14;
+  camLook.z += (targetLookZ - camLook.z) * 0.14;
+
+  const desiredCamX = player.x * 0.4 + Math.sin(camYaw) * Math.cos(camPitch) * camDist;
+  const desiredCamY = player.y + 26 + Math.sin(camPitch) * camDist;
+  const desiredCamZ = player.z * 0.4 + Math.cos(camYaw) * Math.cos(camPitch) * camDist;
+
+  camPos.x += (desiredCamX - camPos.x) * 0.16;
+  camPos.y += (desiredCamY - camPos.y) * 0.16;
+  camPos.z += (desiredCamZ - camPos.z) * 0.16;
+}
+
+function project3D(wx, wy, wz) {
+  let fx = camLook.x - camPos.x;
+  let fy = camLook.y - camPos.y;
+  let fz = camLook.z - camPos.z;
+  const fLen = Math.hypot(fx, fy, fz) || 1;
+  fx /= fLen; fy /= fLen; fz /= fLen;
+
+  let rx = fy * 0 - fz * 1;
+  let ry = fz * 0 - fx * 0;
+  let rz = fx * 1 - fy * 0;
+  const rLen = Math.hypot(rx, ry, rz) || 1;
+  rx /= rLen; ry /= rLen; rz /= rLen;
+
+  const ux = ry * fz - rz * fy;
+  const uy = rz * fx - rx * fz;
+  const uz = rx * fy - ry * fx;
+
+  const vx = wx - camPos.x;
+  const vy = wy - camPos.y;
+  const vz = wz - camPos.z;
+
+  const camX = vx * rx + vy * ry + vz * rz;
+  const camY = vx * ux + vy * uy + vz * uz;
+  const camZ = vx * fx + vy * fy + vz * fz;
+
+  const fov = 560;
+  const zSafe = Math.max(18, camZ);
+  const scale = fov / zSafe;
+
+  return {
+    x: canvas.width / 2 + camX * scale,
+    y: canvas.height / 2 - camY * scale,
+    depth: camZ
+  };
+}
+
+function draw3DBox(box, fillTop, fillSideA, fillSideB, alpha = 1, strokeColor = 'rgba(255,255,255,0.16)') {
+  const hw = box.w / 2;
+  const hh = box.h / 2;
+  const hd = box.d / 2;
+
+  const corners = [
+    [box.x - hw, box.y - hh, box.z - hd],
+    [box.x + hw, box.y - hh, box.z - hd],
+    [box.x + hw, box.y - hh, box.z + hd],
+    [box.x - hw, box.y - hh, box.z + hd],
+    [box.x - hw, box.y + hh, box.z - hd],
+    [box.x + hw, box.y + hh, box.z - hd],
+    [box.x + hw, box.y + hh, box.z + hd],
+    [box.x - hw, box.y + hh, box.z + hd]
+  ].map(c => project3D(c[0], c[1], c[2]));
+
+  const faces = [
+    { idx: [4, 5, 6, 7], color: fillTop },
+    { idx: [3, 2, 6, 7], color: fillSideA },
+    { idx: [1, 2, 6, 5], color: fillSideB },
+    { idx: [0, 3, 7, 4], color: fillSideB },
+    { idx: [0, 1, 5, 4], color: fillSideA }
+  ];
+
+  const sortedFaces = faces
+    .map(f => {
+      const avgDepth = f.idx.reduce((acc, i) => acc + corners[i].depth, 0) / 4;
+      return { ...f, avgDepth };
+    })
+    .sort((a, b) => b.avgDepth - a.avgDepth);
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  for (const face of sortedFaces) {
+    ctx.beginPath();
+    face.idx.forEach((ptIdx, i) => {
+      const pt = corners[ptIdx];
+      if (i === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.closePath();
+    ctx.fillStyle = face.color;
+    ctx.fill();
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawAvatar() {
+  const swing = Math.sin(animPhase) * 5.2;
+  const sinY = Math.sin(player.facingYaw);
+  const cosY = Math.cos(player.facingYaw);
+  const headColorTop = hurtTimer > 0 ? '#fda4af' : '#fef08a';
+  const headColorSide = hurtTimer > 0 ? '#fb7185' : '#facc15';
+
+  draw3DBox({
+    x: player.x - cosY * 3.8 + sinY * swing,
+    y: player.y + 5,
+    z: player.z + sinY * 3.8 + cosY * swing,
+    w: 5.5, h: 10, d: 5.5
+  }, '#1e293b', '#0f172a', '#020617', 1);
+
+  draw3DBox({
+    x: player.x + cosY * 3.8 - sinY * swing,
+    y: player.y + 5,
+    z: player.z - sinY * 3.8 - cosY * swing,
+    w: 5.5, h: 10, d: 5.5
+  }, '#1e293b', '#0f172a', '#020617', 1);
+
+  draw3DBox({
+    x: player.x - cosY * 8.5 - sinY * swing,
+    y: player.y + 15,
+    z: player.z + sinY * 8.5 - cosY * swing,
+    w: 4.5, h: 9.5, d: 4.5
+  }, headColorTop, headColorSide, '#ca8a04', 1);
+
+  draw3DBox({
+    x: player.x + cosY * 8.5 + sinY * swing,
+    y: player.y + 15,
+    z: player.z - sinY * 8.5 + cosY * swing,
+    w: 4.5, h: 9.5, d: 4.5
+  }, headColorTop, headColorSide, '#ca8a04', 1);
+
+  draw3DBox({
+    x: player.x,
+    y: player.y + 15,
+    z: player.z,
+    w: 12, h: 11, d: 8
+  }, '#38bdf8', '#0284c7', '#0369a1', 1);
+
+  draw3DBox({
+    x: player.x,
+    y: player.y + 25.5,
+    z: player.z,
+    w: 10.5, h: 10.5, d: 10.5
+  }, headColorTop, headColorSide, '#eab308', 1);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  sky.addColorStop(0, '#060913');
+  sky.addColorStop(0.55, '#11182e');
+  sky.addColorStop(1, '#1d2442');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const renderList = [];
+
+  for (const p of parts) {
+    if (Math.abs(p.stage - currentStage) > 2) continue;
+
+    const proj = project3D(p.x, p.y, p.z);
+    const depthOffset = p.type === 'wall' ? 40 : -20;
+    renderList.push({ kind: 'box', data: p, depth: proj.depth + depthOffset });
+  }
+
+  const pProj = project3D(player.x, player.y + 14, player.z);
+  renderList.push({ kind: 'avatar', depth: pProj.depth - 35 });
+
+  renderList.sort((a, b) => b.depth - a.depth);
+
+  for (const item of renderList) {
+    if (item.kind === 'avatar') {
+      drawAvatar();
+      continue;
+    }
+    const p = item.data;
+    if (p.type === 'wall') {
+      draw3DBox(p, '#334155', '#1e293b', '#0f172a', 0.22, 'rgba(148, 163, 184, 0.16)');
+    } else if (p.type === 'normal') {
+      draw3DBox(p, '#7c8da6', '#52627a', '#374357', 1);
+    } else if (p.type === 'kill') {
+      draw3DBox(p, '#ff4768', '#e11d48', '#9f1239', 1, 'rgba(255, 190, 200, 0.35)');
+    } else if (p.type === 'pad') {
+      draw3DBox(p, '#4ade80', '#22c55e', '#15803d', 1);
+    } else if (p.type === 'cp') {
+      draw3DBox(p, '#34d399', '#10b981', '#047857', 1);
+    } else if (p.type === 'goal') {
+      draw3DBox(p, '#fde047', '#eab308', '#ca8a04', 1);
+    }
+  }
+
+  if (cleared) {
+    ctx.fillStyle = 'rgba(7, 10, 20, 0.82)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 36px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🏆 잼못타 클리어! 🏆', canvas.width / 2, canvas.height / 2 - 18);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '20px sans-serif';
+    ctx.fillText(`총 데스: ${deaths}회 (F5를 눌러 다시 도전)`, canvas.width / 2, canvas.height / 2 + 28);
+    ctx.textAlign = 'left';
+  }
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>

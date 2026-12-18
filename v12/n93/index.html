@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>5포켓몬 보스 피하기</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      background: #101218;
+      color: #f4f6fb;
+      font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+    }
+    #wrap {
+      position: relative;
+      width: 740px;
+      max-width: 96vw;
+      height: 520px;
+      max-height: 85vh;
+      border: 2px solid #2e354b;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #171b27;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+    #hud {
+      position: absolute;
+      top: 10px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      font-weight: bold;
+      pointer-events: none;
+      text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
+    }
+    .hud-group { display: flex; gap: 14px; align-items: center; }
+    #screen {
+      position: absolute;
+      inset: 0;
+      background: rgba(13, 16, 24, 0.92);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 20px;
+      text-align: center;
+      z-index: 10;
+    }
+    #screen h1 { font-size: 25px; }
+    #screen p { font-size: 14px; color: #c8d0e3; line-height: 1.5; max-width: 580px; }
+    .stage-select {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: 640px;
+    }
+    .stage-btn {
+      padding: 9px 13px;
+      font-size: 13px;
+      font-weight: bold;
+      color: #fff;
+      background: #232a3d;
+      border: 2px solid #394361;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .stage-btn.active {
+      border-color: #38d9a9;
+      background: #293954;
+    }
+    .primary-btn {
+      padding: 11px 28px;
+      font-size: 15px;
+      font-weight: bold;
+      color: #fff;
+      background: #3b6ef5;
+      border: none;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .primary-btn:hover { background: #527ff7; }
+  </style>
+</head>
+<body>
+  <div id="wrap">
+    <div id="hud">
+      <div class="hud-group">
+        <span id="stage-label">STAGE 1 / 5</span>
+        <span id="pattern-label">패턴: 대기</span>
+      </div>
+      <div class="hud-group">
+        <span id="hp-label">HP: ■■■■■ (5)</span>
+        <span id="timer-label">남은 시간: 22.0s</span>
+      </div>
+    </div>
+    <canvas id="game" width="740" height="520"></canvas>
+    <div id="screen">
+      <h1>5포켓몬 보스 피하기</h1>
+      <p>
+        좌우 이동(A/D, ←/→)과 점프(W, ↑, Space)로 공격을 피하세요.<br>
+        체력은 5이며, 클리어 없이 계속 이어지는 생존 모드입니다. 원하는 스테이지(보스)를 선택해 시작하세요.
+      </p>
+      <div class="stage-select" id="stage-select">
+        <button type="button" class="stage-btn active" data-stage="0">STAGE 1 · 파랑 껍질 (꼬부기 풍)</button>
+        <button type="button" class="stage-btn" data-stage="1">STAGE 2 · 노랑 번개 (피카츄 풍)</button>
+        <button type="button" class="stage-btn" data-stage="2">STAGE 3 · 보라 유령 (팬텀 풍)</button>
+        <button type="button" class="stage-btn" data-stage="3">STAGE 4 · 빨강 용암 (마그마 풍)</button>
+        <button type="button" class="stage-btn" data-stage="4">STAGE 5 · 초록 덩굴 (이상해꽃 풍)</button>
+      </div>
+      <button type="button" class="primary-btn" id="start-btn">선택한 스테이지 시작</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const stageLabel = document.getElementById('stage-label');
+    const patternLabel = document.getElementById('pattern-label');
+    const hpLabel = document.getElementById('hp-label');
+    const timerLabel = document.getElementById('timer-label');
+    const screenEl = document.getElementById('screen');
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const GROUND_Y = H - 56;
+    const STAGE_DURATION = 22;
+
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+        e.preventDefault();
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+    });
+
+    const BOSSES = [
+      {
+        stage: 1,
+        name: '파랑 껍질 (꼬부기 풍)',
+        kind: 'turtle',
+        color: '#3897f0',
+        accent: '#99ceff',
+        sub: '#8c5832',
+        patterns: [
+          { code: 'hydro_pump', label: '하이드로 펌프' },
+          { code: 'rocket_dash', label: '로켓박치기' },
+          { code: 'water_arc', label: '물대포 포물선' },
+          { code: 'orbit_drops', label: '궤도 물방울' },
+          { code: 'rain_drops', label: '물방울 낙하' }
+        ]
+      },
+      {
+        stage: 2,
+        name: '노랑 번개 (피카츄 풍)',
+        kind: 'spark',
+        color: '#ffd426',
+        accent: '#fff2a6',
+        sub: '#e0483b',
+        patterns: [
+          { code: 'thunderbolt_h', label: '10만볼트' },
+          { code: 'quick_strike', label: '전광석화' },
+          { code: 'volt_tackle', label: '볼트태클' },
+          { code: 'lightning_v', label: '번개 낙뢰' },
+          { code: 'spark_fan', label: '스파크 부채꼴' },
+          { code: 'zigzag_bolt', label: '지그재그 전격' }
+        ]
+      },
+      {
+        stage: 3,
+        name: '보라 유령 (팬텀 풍)',
+        kind: 'ghost',
+        color: '#9b5de5',
+        accent: '#d9beff',
+        sub: '#57288f',
+        patterns: [
+          { code: 'shadow_seek', label: '섀도볼 추적' },
+          { code: 'ghost_dash', label: '정면 돌진' },
+          { code: 'will_o_wisp', label: '도깨비불' },
+          { code: 'orbit_ghosts', label: '회전 유령탄' },
+          { code: 'dual_shadow', label: '그림자 이중파동' },
+          { code: 'cross_shots', label: '상하 교차탄' }
+        ]
+      },
+      {
+        stage: 4,
+        name: '빨강 용암 (마그마 풍)',
+        kind: 'magma',
+        color: '#f03e3e',
+        accent: '#ffd43b',
+        sub: '#7f1d1d',
+        patterns: [
+          { code: 'high_flame', label: '고공 화염방사' },
+          { code: 'bounce_magma', label: '바운스 마그마' },
+          { code: 'rock_drop', label: '천장 암석낙하' },
+          { code: 'triple_flame', label: '삼단 불꽃세례' },
+          { code: 'magma_burst', label: '용암 폭발탄' },
+          { code: 'smoke_drift', label: '흐르는 연막' }
+        ]
+      },
+      {
+        stage: 5,
+        name: '초록 덩굴 (이상해꽃 풍)',
+        kind: 'vine',
+        color: '#37b24d',
+        accent: '#f783ac',
+        sub: '#1b5e20',
+        patterns: [
+          { code: 'vine_whip', label: '지면 덩굴채찍' },
+          { code: 'solar_beam', label: '중앙 솔라빔' },
+          { code: 'seed_drop', label: '착지 씨뿌리기' },
+          { code: 'sleep_spore', label: '진동 수면가루' },
+          { code: 'petal_arc', label: '포물선 꽃잎춤' },
+          { code: 'leaf_rise', label: '상승 나뭇잎날' }
+        ]
+      }
+    ];
+
+    let selectedStage = 0;
+    let state = 'menu';
+    let stageIndex = 0;
+    let stageTimeLeft = STAGE_DURATION;
+    let patternQueue = [];
+    let currentPattern = null;
+    let patternTimer = 0;
+    let patternDuration = 2.2;
+    let subTimer = 0;
+    let burstCount = 0;
+    let rafId = null;
+
+    let projectiles = [];
+    let hazards = [];
+    let beams = [];
+    let rings = [];
+    let warnings = [];
+    let afterimages = [];
+    let decoys = [];
+    let lastTime = 0;
+
+    const player = {
+      x: 110,
+      y: GROUND_Y - 28,
+      w: 28,
+      h: 28,
+      vx: 0,
+      vy: 0,
+      speed: 315,
+      jumpPower: -585,
+      gravity: 1460,
+      onGround: true,
+      hp: 5,
+      maxHp: 5,
+      invuln: 0,
+      color: '#38d9a9'
+    };
+
+    const boss = {
+      x: W - 80,
+      y: GROUND_Y - 64,
+      w: 64,
+      h: 64,
+      homeX: W - 80,
+      homeY: GROUND_Y - 64,
+      dashTargetX: W - 80,
+      dashTargetY: GROUND_Y - 64,
+      dashDelay: 0,
+      dashPhase: 'none',
+      shellMode: false
+    };
+
+    function bindMenuEvents() {
+      screenEl.querySelectorAll('.stage-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectedStage = Number(btn.dataset.stage);
+          screenEl.querySelectorAll('.stage-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+        });
+      });
+
+      const currentStartBtn = screenEl.querySelector('#start-btn');
+      if (currentStartBtn) {
+        currentStartBtn.addEventListener('click', () => {
+          startGame(selectedStage);
+        });
+      }
+    }
+
+    function resetPlayer() {
+      player.x = 110;
+      player.y = GROUND_Y - player.h;
+      player.vx = 0;
+      player.vy = 0;
+      player.onGround = true;
+      player.hp = player.maxHp;
+      player.invuln = 0;
+    }
+
+    function buildPatternQueue() {
+      const len = BOSSES[stageIndex].patterns.length;
+      const arr = Array.from({ length: len }, (_, i) => i);
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      patternQueue = arr;
+    }
+
+    function clearFieldEffects() {
+      projectiles = [];
+      hazards = [];
+      beams = [];
+      rings = [];
+      warnings = [];
+      afterimages = [];
+      decoys = [];
+      boss.shellMode = false;
+      boss.dashPhase = 'none';
+      boss.dashDelay = 0;
+    }
+
+    function startStage(idx) {
+      stageIndex = ((idx % BOSSES.length) + BOSSES.length) % BOSSES.length;
+      stageTimeLeft = STAGE_DURATION;
+      clearFieldEffects();
+      boss.x = boss.homeX;
+      boss.y = boss.homeY;
+      boss.dashTargetX = boss.homeX;
+      boss.dashTargetY = boss.homeY;
+      buildPatternQueue();
+      pickNextPattern();
+      updateHud();
+    }
+
+    function pickNextPattern() {
+      if (patternQueue.length === 0) buildPatternQueue();
+      const pIdx = patternQueue.pop();
+      const bInfo = BOSSES[stageIndex];
+      const pat = bInfo.patterns[pIdx];
+      currentPattern = { stage: bInfo.stage, index: pIdx, code: pat.code, name: pat.label };
+      clearFieldEffects();
+      subTimer = 0;
+      burstCount = 0;
+      setupPattern(pat.code);
+      updateHud();
+    }
+
+    function spawnProj(opts) {
+      projectiles.push({
+        x: opts.x || 0,
+        y: opts.y || 0,
+        vx: opts.vx || 0,
+        vy: opts.vy || 0,
+        ax: opts.ax || 0,
+        ay: opts.ay || 0,
+        r: opts.r || 10,
+        color: opts.color || '#fff',
+        shape: opts.shape || 'circle',
+        life: opts.life || 4.5,
+        homing: opts.homing || false,
+        waveAmp: opts.waveAmp || 0,
+        waveFreq: opts.waveFreq || 0,
+        phase: opts.phase || 0,
+        baseY: opts.y || 0,
+        orbit: opts.orbit || false,
+        ox: opts.ox || 0,
+        oy: opts.oy || 0,
+        or: opts.or || 60,
+        angle: opts.angle || 0,
+        angSpeed: opts.angSpeed || 2,
+        bounceFloor: opts.bounceFloor || false,
+        bounceWall: opts.bounceWall || false,
+        plantSpike: opts.plantSpike || false,
+        detonateAtX: opts.detonateAtX || 0,
+        hasDetonated: false,
+        driftX: opts.driftX || 0,
+        spin: opts.spin || 0
+      });
+    }
+
+    function setupPattern(code) {
+      const cx = boss.x + boss.w / 2;
+      const cy = boss.y + boss.h / 2;
+      const px = player.x + player.w / 2;
+
+      if (code === 'hydro_pump') {
+        patternDuration = 1.85;
+        beams.push({ kind: 'stream', x: 0, y: GROUND_Y - 16, w: boss.x, h: 16, delay: 0.75, duration: 0.45, color: '#4dabf7' });
+      } else if (code === 'rocket_dash') {
+        patternDuration = 3.2;
+        boss.dashDelay = 0.7;
+        boss.dashPhase = 'dashing';
+        boss.dashTargetX = 64;
+        boss.dashTargetY = GROUND_Y - boss.h;
+        warnings.push({ type: 'line', x: boss.dashTargetX, y: GROUND_Y - 12, w: boss.x - boss.dashTargetX + boss.w, h: 12, life: 0.7, color: '#ff6b6b' });
+      } else if (code === 'water_arc') {
+        patternDuration = 2.3;
+      } else if (code === 'orbit_drops') {
+        patternDuration = 2.4;
+        for (let i = 0; i < 4; i++) {
+          const ang = (Math.PI * 2 * i) / 4;
+          spawnProj({ orbit: true, ox: cx - 45, oy: cy - 32, or: 64, angle: ang, angSpeed: 2.6, r: 9, color: '#66d9e8', shape: 'drop', life: 2.3 });
+        }
+      } else if (code === 'rain_drops') {
+        patternDuration = 2.3;
+      } else if (code === 'thunderbolt_h') {
+        patternDuration = 1.9;
+        beams.push({ kind: 'bolt_h', x: 0, y: GROUND_Y - 76, w: boss.x, h: 18, delay: 0.7, duration: 0.5, color: '#ffe066' });
+      } else if (code === 'quick_strike') {
+        patternDuration = 2.0;
+        afterimages.push({ x: boss.x, y: boss.y, w: boss.w, h: boss.h, color: '#ffd426', alpha: 0.6 });
+        boss.x = Math.max(260, boss.x - 160);
+        spawnProj({ x: boss.x - 12, y: GROUND_Y - 18, vx: -420, r: 10, color: '#fff066', shape: 'bolt', life: 2.0 });
+      } else if (code === 'volt_tackle') {
+        patternDuration = 3.2;
+        boss.y = 140;
+        boss.dashDelay = 0.65;
+        boss.dashPhase = 'dashing';
+        boss.dashTargetX = 72;
+        boss.dashTargetY = GROUND_Y - boss.h;
+        warnings.push({ type: 'diag', x1: boss.x + 20, y1: boss.y + 30, x2: boss.dashTargetX + boss.w / 2, y2: boss.dashTargetY + boss.h / 2, life: 0.65, color: '#ffd426' });
+      } else if (code === 'lightning_v') {
+        patternDuration = 2.1;
+        const bx = Math.max(70, Math.min(W - 140, px));
+        beams.push({ kind: 'lightning', x: bx - 16, y: 0, w: 32, h: GROUND_Y, delay: 0.75, duration: 0.5, color: '#ffec99' });
+      } else if (code === 'spark_fan') {
+        patternDuration = 2.2;
+      } else if (code === 'zigzag_bolt') {
+        patternDuration = 2.3;
+        for (let i = 0; i < 3; i++) {
+          spawnProj({ x: cx - 20, y: GROUND_Y - 38, vx: -270, r: 9, color: '#fab005', shape: 'spark', waveAmp: 34, waveFreq: 7.5, phase: i * 1.4, life: 3.5 });
+        }
+      } else if (code === 'shadow_seek') {
+        patternDuration = 2.5;
+        spawnProj({ x: cx - 20, y: cy - 10, vx: -130, vy: 0, r: 14, color: '#b197fc', shape: 'shadow', homing: true, life: 2.5 });
+      } else if (code === 'ghost_dash') {
+        patternDuration = 3.2;
+        boss.dashDelay = 0.65;
+        boss.dashPhase = 'dashing';
+        boss.dashTargetX = 64;
+        boss.dashTargetY = GROUND_Y - boss.h;
+        warnings.push({ type: 'line', x: boss.dashTargetX, y: GROUND_Y - 10, w: boss.x - boss.dashTargetX + boss.w, h: 10, life: 0.65, color: '#da77f2' });
+      } else if (code === 'will_o_wisp') {
+        patternDuration = 2.3;
+        [0, 1, 2].forEach((idx) => {
+          spawnProj({ x: W - 170 - idx * 95, y: GROUND_Y - 12, vx: -140, vy: -240, ay: 360, r: 11, color: '#e599f7', shape: 'flame', life: 3.0 });
+        });
+      } else if (code === 'orbit_ghosts') {
+        patternDuration = 2.4;
+        for (let i = 0; i < 4; i++) {
+          const ang = (Math.PI * 2 * i) / 4;
+          spawnProj({ orbit: true, ox: cx - 45, oy: cy - 35, or: 70, angle: ang, angSpeed: -2.8, r: 9, color: '#da77f2', shape: 'ghost', life: 2.3 });
+        }
+      } else if (code === 'dual_shadow') {
+        patternDuration = 2.2;
+        spawnProj({ x: cx - 20, y: GROUND_Y - 12, vx: -310, r: 11, color: '#7950f2', shape: 'shadow', life: 3.2 });
+        spawnProj({ x: cx - 20, y: GROUND_Y - 82, vx: -270, r: 11, color: '#b197fc', shape: 'shadow', life: 3.2 });
+      } else if (code === 'cross_shots') {
+        patternDuration = 2.3;
+      } else if (code === 'high_flame') {
+        patternDuration = 2.0;
+        beams.push({ kind: 'rect', x: 0, y: GROUND_Y - 122, w: boss.x, h: 16, delay: 0.7, duration: 0.52, color: '#ff6b6b' });
+      } else if (code === 'bounce_magma') {
+        patternDuration = 2.3;
+        spawnProj({ x: boss.x - 12, y: GROUND_Y - 60, vx: -245, vy: 40, ay: 520, r: 12, color: '#ff5252', shape: 'flame', bounceFloor: true, bounceWall: true, life: 2.7 });
+      } else if (code === 'rock_drop') {
+        patternDuration = 2.2;
+        [120, 260, 420, 560].forEach((sx) => {
+          warnings.push({ type: 'rect', x: sx - 12, y: 8, w: 24, h: 24, life: 0.65, color: '#ffa8a8' });
+          spawnProj({ x: sx, y: 24, vx: 0, vy: 90, ay: 650, r: 10, color: '#c92a2a', shape: 'rock', life: 2.2 });
+        });
+      } else if (code === 'triple_flame') {
+        patternDuration = 2.3;
+        [170, 350, 520].forEach((fx) => {
+          spawnProj({ x: fx, y: GROUND_Y - 12, vx: -45, vy: -330, ay: 480, r: 10, color: '#ffa94d', shape: 'flame', life: 2.8 });
+        });
+      } else if (code === 'magma_burst') {
+        patternDuration = 2.2;
+        spawnProj({ x: boss.x - 14, y: GROUND_Y - 24, vx: -250, vy: 0, r: 12, color: '#ff6b6b', shape: 'flame', detonateAtX: 330, life: 2.4 });
+      } else if (code === 'smoke_drift') {
+        patternDuration = 2.3;
+        decoys.push({ x: 80, y: GROUND_Y - 64, w: 68, h: 64, vx: 135, alpha: 0.72, color: '#495057' });
+      } else if (code === 'vine_whip') {
+        patternDuration = 2.0;
+        beams.push({ kind: 'rect', x: 0, y: GROUND_Y - 24, w: boss.x, h: 24, delay: 0.72, duration: 0.5, color: '#51cf66' });
+      } else if (code === 'solar_beam') {
+        patternDuration = 2.0;
+        beams.push({ kind: 'rect', x: 300, y: GROUND_Y - 150, w: 46, h: 150, delay: 0.75, duration: 0.5, color: '#69db7c' });
+      } else if (code === 'seed_drop') {
+        patternDuration = 2.4;
+        spawnProj({ x: 360, y: 20, vx: -90, vy: 80, ay: 420, r: 10, color: '#94d82d', shape: 'seed', plantSpike: true, life: 2.8 });
+      } else if (code === 'sleep_spore') {
+        patternDuration = 2.3;
+      } else if (code === 'petal_arc') {
+        patternDuration = 2.2;
+        [-220, -140, -60].forEach((vyVal, idx) => {
+          spawnProj({ x: boss.x - 14 - idx * 35, y: cy - 16, vx: -220, vy: vyVal, ay: 340, r: 10, color: '#f783ac', shape: 'petal', spin: 7, life: 2.6 });
+        });
+      } else if (code === 'leaf_rise') {
+        patternDuration = 2.2;
+      }
+
+      patternTimer = patternDuration;
+    }
+
+    function moveBossToward(tx, ty, speed, dt) {
+      const dx = tx - boss.x;
+      const dy = ty - boss.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= speed * dt) {
+        boss.x = tx;
+        boss.y = ty;
+        return true;
+      }
+      if (dist > 0) {
+        boss.x += (dx / dist) * speed * dt;
+        boss.y += (dy / dist) * speed * dt;
+      }
+      return false;
+    }
+
+    function updatePattern(dt) {
+      if (!currentPattern) return;
+      subTimer += dt;
+      const cx = boss.x + boss.w / 2;
+      const cy = boss.y + boss.h / 2;
+      const px = player.x + player.w / 2;
+      const py = player.y + player.h / 2;
+      const code = currentPattern.code;
+
+      if (boss.dashPhase === 'dashing') {
+        if (boss.dashDelay > 0) {
+          boss.dashDelay -= dt;
+        } else {
+          const speed = code === 'ghost_dash' ? 660 : code === 'volt_tackle' ? 620 : 640;
+          if (moveBossToward(boss.dashTargetX, boss.dashTargetY, speed, dt)) {
+            boss.dashPhase = 'returning';
+          }
+        }
+      } else if (boss.dashPhase === 'returning') {
+        moveBossToward(boss.homeX, boss.homeY, 340, dt);
+      } else {
+        moveBossToward(boss.homeX, boss.homeY, 320, dt);
+      }
+
+      if (code === 'water_arc' && subTimer >= 0.48 && burstCount < 4) {
+        subTimer = 0;
+        burstCount++;
+        const targetX = Math.max(80, Math.min(W - 140, px));
+        const flightTime = 0.95;
+        const vx = (targetX - (cx - 10)) / flightTime;
+        const vy = (GROUND_Y - 12 - (cy - 10) - 0.5 * 520 * flightTime * flightTime) / flightTime;
+        spawnProj({ x: cx - 10, y: cy - 10, vx, vy, ay: 520, r: 10, color: '#4dabf7', shape: 'drop', life: 2.5 });
+      } else if (code === 'rain_drops' && subTimer >= 0.38) {
+        subTimer = 0;
+        const rx = 70 + Math.random() * (W - 180);
+        spawnProj({ x: rx, y: 12, vy: 250, r: 9, color: '#74c0fc', shape: 'drop', life: 3.0 });
+      } else if (code === 'spark_fan' && subTimer >= 0.55 && burstCount < 3) {
+        subTimer = 0;
+        burstCount++;
+        const baseAng = Math.atan2(py - cy, px - cx);
+        [-0.28, 0, 0.28].forEach((offset) => {
+          const ang = baseAng + offset;
+          spawnProj({ x: cx, y: cy, vx: Math.cos(ang) * 310, vy: Math.sin(ang) * 310, r: 8, color: '#ffe066', shape: 'spark', life: 2.8 });
+        });
+      } else if (code === 'cross_shots' && subTimer >= 0.42) {
+        subTimer = 0;
+        burstCount++;
+        if (burstCount % 2 === 1) {
+          const rx = 70 + Math.random() * (W - 180);
+          spawnProj({ x: rx, y: 12, vy: 260, r: 9, color: '#c084fc', shape: 'ghost', life: 3.0 });
+        } else {
+          const rx = 70 + Math.random() * (W - 180);
+          spawnProj({ x: rx, y: GROUND_Y - 10, vy: -240, r: 9, color: '#9775fa', shape: 'flame', life: 2.5 });
+        }
+      } else if (code === 'sleep_spore' && subTimer >= 0.4) {
+        subTimer = 0;
+        const rx = 110 + Math.random() * (W - 240);
+        const drift = (Math.random() < 0.5 ? -1 : 1) * 55;
+        spawnProj({ x: rx, y: 14, vx: drift, vy: 155, driftX: drift * 1.4, r: 10, color: '#b2f2bb', shape: 'spore', life: 3.0 });
+      } else if (code === 'leaf_rise' && subTimer >= 0.38 && burstCount < 4) {
+        subTimer = 0;
+        burstCount++;
+        spawnProj({ x: boss.x - 10, y: GROUND_Y - 20, vx: -310, vy: -95, r: 10, color: '#40c057', shape: 'leaf', spin: 10, life: 2.3 });
+      }
+    }
+
+    function damagePlayer() {
+      if (player.invuln > 0 || state !== 'playing') return;
+      player.hp -= 1;
+      player.invuln = 1.0;
+      updateHud();
+      if (player.hp <= 0) {
+        endGame();
+      }
+    }
+
+    function updateHud() {
+      const bInfo = BOSSES[stageIndex];
+      stageLabel.textContent = `STAGE ${bInfo.stage} / ${BOSSES.length} - ${bInfo.name}`;
+      patternLabel.textContent = `패턴: ${currentPattern ? currentPattern.name : '-'}`;
+      const filled = '■'.repeat(Math.max(0, player.hp));
+      const empty = '□'.repeat(Math.max(0, player.maxHp - player.hp));
+      hpLabel.textContent = `HP: ${filled}${empty} (${Math.max(0, player.hp)})`;
+      timerLabel.textContent = `남은 시간: ${Math.max(0, stageTimeLeft).toFixed(1)}s`;
+    }
+
+    function update(dt) {
+      if (state !== 'playing') return;
+
+      stageTimeLeft -= dt;
+      if (stageTimeLeft <= 0) {
+        startStage(stageIndex + 1);
+        return;
+      }
+
+      let moveDir = 0;
+      if (keys['ArrowLeft'] || keys['KeyA']) moveDir -= 1;
+      if (keys['ArrowRight'] || keys['KeyD']) moveDir += 1;
+      player.vx = moveDir * player.speed;
+
+      if ((keys['ArrowUp'] || keys['KeyW'] || keys['Space']) && player.onGround) {
+        player.vy = player.jumpPower;
+        player.onGround = false;
+      }
+
+      player.vy += player.gravity * dt;
+      player.x += player.vx * dt;
+      player.y += player.vy * dt;
+
+      if (player.x < 12) player.x = 12;
+      if (player.x + player.w > W - 12) player.x = W - 12 - player.w;
+
+      if (player.y + player.h >= GROUND_Y) {
+        player.y = GROUND_Y - player.h;
+        player.vy = 0;
+        player.onGround = true;
+      }
+
+      if (player.invuln > 0) {
+        player.invuln = Math.max(0, player.invuln - dt);
+      }
+
+      patternTimer -= dt;
+      updatePattern(dt);
+      const returnedHome = Math.hypot(boss.x - boss.homeX, boss.y - boss.homeY) < 2;
+      if (patternTimer <= 0 && returnedHome) {
+        pickNextPattern();
+      }
+
+      for (let i = afterimages.length - 1; i >= 0; i--) {
+        afterimages[i].alpha -= dt * 1.4;
+        if (afterimages[i].alpha <= 0) afterimages.splice(i, 1);
+      }
+
+      for (let i = warnings.length - 1; i >= 0; i--) {
+        warnings[i].life -= dt;
+        if (warnings[i].life <= 0) warnings.splice(i, 1);
+      }
+
+      const pCenterX = player.x + player.w / 2;
+      const pCenterY = player.y + player.h / 2;
+
+      if (
+        player.x < boss.x + boss.w &&
+        player.x + player.w > boss.x &&
+        player.y < boss.y + boss.h &&
+        player.y + player.h > boss.y
+      ) {
+        damagePlayer();
+      }
+
+      for (let i = decoys.length - 1; i >= 0; i--) {
+        const d = decoys[i];
+        d.x += d.vx * dt;
+        if (
+          player.x < d.x + d.w &&
+          player.x + player.w > d.x &&
+          player.y < d.y + d.h &&
+          player.y + player.h > d.y
+        ) {
+          damagePlayer();
+        }
+        if (d.x + d.w < -40 || d.x > W + 40) decoys.splice(i, 1);
+      }
+
+      for (let i = beams.length - 1; i >= 0; i--) {
+        const b = beams[i];
+        if (b.delay > 0) {
+          b.delay -= dt;
+        } else {
+          b.duration -= dt;
+          if (
+            pCenterX + 8 > b.x &&
+            pCenterX - 8 < b.x + b.w &&
+            pCenterY + 8 > b.y &&
+            pCenterY - 8 < b.y + b.h
+          ) {
+            damagePlayer();
+          }
+        }
+        if (b.duration <= 0) beams.splice(i, 1);
+      }
+
+      for (let i = rings.length - 1; i >= 0; i--) {
+        const rg = rings[i];
+        if (rg.delay > 0) {
+          rg.delay -= dt;
+        } else {
+          rg.r += rg.speed * dt;
+          const dist = Math.hypot(pCenterX - rg.x, pCenterY - rg.y);
+          if (Math.abs(dist - rg.r) < rg.width * 0.65 + 7) {
+            damagePlayer();
+          }
+          if (rg.r >= rg.maxR) rings.splice(i, 1);
+        }
+      }
+
+      for (let i = hazards.length - 1; i >= 0; i--) {
+        const h = hazards[i];
+        if (h.timer > 0) {
+          h.timer -= dt;
+        } else {
+          h.activeTime -= dt;
+          if (h.shape === 'rect') {
+            if (
+              pCenterX + 8 > h.x &&
+              pCenterX - 8 < h.x + h.w &&
+              pCenterY + 8 > h.y &&
+              pCenterY - 8 < h.y + h.h
+            ) {
+              damagePlayer();
+            }
+          } else if (Math.hypot(pCenterX - h.x, pCenterY - h.y) < h.r + 8) {
+            damagePlayer();
+          }
+          if (h.activeTime <= 0) hazards.splice(i, 1);
+        }
+      }
+
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const p = projectiles[i];
+        p.life -= dt;
+        if (p.driftX) {
+          p.vx += Math.sin(p.life * 8) * p.driftX * dt;
+        }
+        if (p.orbit) {
+          p.angle += p.angSpeed * dt;
+          p.x = p.ox + Math.cos(p.angle) * p.or;
+          p.y = p.oy + Math.sin(p.angle) * p.or;
+        } else {
+          if (p.homing) {
+            const dx = pCenterX - p.x;
+            const dy = pCenterY - p.y;
+            const len = Math.hypot(dx, dy) || 1;
+            p.vx += (dx / len) * 210 * dt;
+            p.vy += (dy / len) * 210 * dt;
+            const spd = Math.hypot(p.vx, p.vy);
+            if (spd > 195) {
+              p.vx = (p.vx / spd) * 195;
+              p.vy = (p.vy / spd) * 195;
+            }
+          }
+          p.vx += p.ax * dt;
+          p.vy += p.ay * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.angle += p.spin * dt;
+
+          if (p.bounceFloor && p.y + p.r >= GROUND_Y) {
+            p.y = GROUND_Y - p.r;
+            p.vy = -Math.abs(p.vy) * 0.85;
+          }
+          if (p.bounceWall && (p.x - p.r <= 12 || p.x + p.r >= W - 12)) {
+            p.vx = -p.vx;
+            p.x = Math.max(12 + p.r, Math.min(W - 12 - p.r, p.x));
+          }
+          if (p.plantSpike && p.y + p.r >= GROUND_Y) {
+            hazards.push({ shape: 'circle', x: p.x, y: GROUND_Y - 16, r: 22, timer: 0.2, activeTime: 0.85, color: '#94d82d' });
+            projectiles.splice(i, 1);
+            continue;
+          }
+          if (p.detonateAtX > 0 && !p.hasDetonated && p.x <= p.detonateAtX) {
+            p.hasDetonated = true;
+            hazards.push({ shape: 'circle', x: p.x, y: p.y, r: 44, timer: 0.35, activeTime: 0.55, color: '#ff6b6b' });
+            projectiles.splice(i, 1);
+            continue;
+          }
+          if (p.waveAmp > 0) {
+            p.phase += p.waveFreq * dt;
+            p.y = p.baseY + Math.sin(p.phase) * p.waveAmp;
+          }
+        }
+
+        if (Math.hypot(pCenterX - p.x, pCenterY - p.y) < p.r + 8) {
+          damagePlayer();
+          projectiles.splice(i, 1);
+          continue;
+        }
+
+        if (p.life <= 0 || p.x < -80 || p.x > W + 80 || p.y < -80 || p.y > H + 80) {
+          projectiles.splice(i, 1);
+        }
+      }
+
+      updateHud();
+    }
+
+    function drawBoss() {
+      const bInfo = BOSSES[stageIndex];
+      ctx.save();
+      ctx.translate(boss.x, boss.y);
+
+      if (bInfo.kind === 'turtle') {
+        ctx.fillStyle = bInfo.sub;
+        ctx.fillRect(-8, 12, 14, boss.h - 18);
+        ctx.fillStyle = boss.shellMode ? bInfo.sub : bInfo.color;
+        ctx.fillRect(0, 0, boss.w, boss.h);
+        ctx.fillStyle = bInfo.accent;
+        ctx.fillRect(10, 12, boss.w - 20, 12);
+      } else if (bInfo.kind === 'spark') {
+        ctx.fillStyle = bInfo.color;
+        ctx.beginPath();
+        ctx.moveTo(14, 0);
+        ctx.lineTo(8, -18);
+        ctx.lineTo(24, 0);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(40, 0);
+        ctx.lineTo(48, -18);
+        ctx.lineTo(54, 0);
+        ctx.fill();
+
+        ctx.fillRect(0, 0, boss.w, boss.h);
+        ctx.fillStyle = bInfo.sub;
+        ctx.fillRect(8, 34, 10, 10);
+        ctx.fillRect(46, 34, 10, 10);
+      } else if (bInfo.kind === 'ghost') {
+        ctx.fillStyle = bInfo.color;
+        ctx.beginPath();
+        ctx.moveTo(6, 0);
+        ctx.lineTo(14, -16);
+        ctx.lineTo(24, 0);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(40, 0);
+        ctx.lineTo(50, -16);
+        ctx.lineTo(58, 0);
+        ctx.fill();
+
+        ctx.fillRect(0, 0, boss.w, boss.h);
+        ctx.fillStyle = bInfo.sub;
+        ctx.fillRect(6, boss.h - 10, 14, 10);
+        ctx.fillRect(44, boss.h - 10, 14, 10);
+      } else if (bInfo.kind === 'magma') {
+        ctx.fillStyle = bInfo.accent;
+        ctx.beginPath();
+        ctx.moveTo(22, 0);
+        ctx.lineTo(32, -22);
+        ctx.lineTo(42, 0);
+        ctx.fill();
+        ctx.fillStyle = bInfo.color;
+        ctx.fillRect(0, 0, boss.w, boss.h);
+        ctx.fillStyle = bInfo.accent;
+        ctx.fillRect(10, 34, boss.w - 20, 14);
+      } else {
+        ctx.fillStyle = bInfo.accent;
+        ctx.beginPath();
+        ctx.arc(34, -4, 22, Math.PI, 0);
+        ctx.fill();
+        ctx.fillStyle = bInfo.sub;
+        ctx.fillRect(14, -4, 40, 8);
+        ctx.fillStyle = bInfo.color;
+        ctx.fillRect(0, 4, boss.w, boss.h - 4);
+      }
+
+      ctx.fillStyle = '#11131a';
+      ctx.fillRect(14, 18, 8, 8);
+      ctx.fillRect(40, 18, 8, 8);
+
+      ctx.restore();
+    }
+
+    function drawPlayer() {
+      if (player.invuln > 0 && Math.floor(player.invuln * 16) % 2 === 0) return;
+      ctx.fillStyle = player.color;
+      ctx.fillRect(player.x, player.y, player.w, player.h);
+      ctx.strokeStyle = '#e6fcf5';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(player.x, player.y, player.w, player.h);
+
+      ctx.fillStyle = '#0f2922';
+      ctx.fillRect(player.x + 6, player.y + 8, 4, 4);
+      ctx.fillRect(player.x + 18, player.y + 8, 4, 4);
+    }
+
+    function drawProjectile(p) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.angle);
+      ctx.fillStyle = p.color;
+      if (p.shape === 'drop') {
+        ctx.beginPath();
+        ctx.moveTo(0, -p.r * 1.3);
+        ctx.quadraticCurveTo(p.r, p.r * 0.4, 0, p.r);
+        ctx.quadraticCurveTo(-p.r, p.r * 0.4, 0, -p.r * 1.3);
+        ctx.fill();
+      } else if (p.shape === 'spark' || p.shape === 'bolt') {
+        ctx.fillRect(-p.r, -p.r * 0.6, p.r * 2, p.r * 1.2);
+      } else if (p.shape === 'flame') {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff3bf';
+        ctx.beginPath();
+        ctx.arc(0, -2, p.r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.shape === 'rock') {
+        ctx.fillRect(-p.r, -p.r, p.r * 2, p.r * 2);
+      } else if (p.shape === 'petal' || p.shape === 'leaf') {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.r * 1.25, p.r * 0.65, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+
+      ctx.fillStyle = '#23293c';
+      ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+      ctx.fillStyle = '#3c4666';
+      ctx.fillRect(0, GROUND_Y, W, 3);
+
+      for (const ai of afterimages) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, ai.alpha);
+        ctx.fillStyle = ai.color;
+        ctx.fillRect(ai.x, ai.y, ai.w, ai.h);
+        ctx.restore();
+      }
+
+      for (const w of warnings) {
+        ctx.save();
+        ctx.strokeStyle = w.color;
+        ctx.setLineDash([6, 5]);
+        ctx.lineWidth = 2;
+        if (w.type === 'line' || w.type === 'rect') {
+          ctx.strokeRect(w.x, w.y, w.w, w.h);
+        } else if (w.type === 'diag') {
+          ctx.beginPath();
+          ctx.moveTo(w.x1, w.y1);
+          ctx.lineTo(w.x2, w.y2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      for (const d of decoys) {
+        ctx.save();
+        ctx.globalAlpha = d.alpha;
+        ctx.fillStyle = d.color;
+        ctx.fillRect(d.x, d.y, d.w, d.h);
+        ctx.restore();
+      }
+
+      for (const h of hazards) {
+        ctx.save();
+        if (h.timer > 0) {
+          const progress = 1 - h.timer / 0.85;
+          ctx.strokeStyle = h.color;
+          ctx.lineWidth = 2;
+          if (h.shape === 'rect') {
+            ctx.setLineDash([5, 4]);
+            ctx.strokeRect(h.x, h.y, h.w, h.h);
+          } else {
+            ctx.beginPath();
+            ctx.arc(h.x, h.y, h.r * Math.max(0.2, progress), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        } else {
+          ctx.fillStyle = h.color;
+          ctx.globalAlpha = 0.72;
+          if (h.shape === 'rect') {
+            ctx.fillRect(h.x, h.y, h.w, h.h);
+          } else {
+            ctx.beginPath();
+            ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      for (const rg of rings) {
+        if (rg.delay > 0) {
+          ctx.save();
+          ctx.strokeStyle = rg.color;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.save();
+          ctx.strokeStyle = rg.color;
+          ctx.lineWidth = rg.width;
+          ctx.beginPath();
+          ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      for (const b of beams) {
+        ctx.save();
+        if (b.delay > 0) {
+          ctx.fillStyle = b.color;
+          ctx.globalAlpha = 0.2;
+          ctx.fillRect(b.x, b.y, b.w, b.h);
+        } else {
+          ctx.fillStyle = b.color;
+          ctx.globalAlpha = 0.85;
+          if (b.kind === 'lightning') {
+            ctx.strokeStyle = b.color;
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            const midX = b.x + b.w / 2;
+            ctx.moveTo(midX, 0);
+            ctx.lineTo(midX - 14, GROUND_Y * 0.35);
+            ctx.lineTo(midX + 14, GROUND_Y * 0.7);
+            ctx.lineTo(midX, GROUND_Y);
+            ctx.stroke();
+          } else {
+            ctx.fillRect(b.x, b.y, b.w, b.h);
+          }
+        }
+        ctx.restore();
+      }
+
+      drawPlayer();
+      drawBoss();
+
+      for (const p of projectiles) {
+        drawProjectile(p);
+      }
+    }
+
+    function renderMenu(titleText, descText) {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      screenEl.style.display = 'flex';
+      screenEl.innerHTML = `
+        <h1>${titleText}</h1>
+        <p>${descText}</p>
+        <div class="stage-select" id="stage-select">
+          <button type="button" class="stage-btn ${selectedStage === 0 ? 'active' : ''}" data-stage="0">STAGE 1 · 파랑 껍질 (꼬부기 풍)</button>
+          <button type="button" class="stage-btn ${selectedStage === 1 ? 'active' : ''}" data-stage="1">STAGE 2 · 노랑 번개 (피카츄 풍)</button>
+          <button type="button" class="stage-btn ${selectedStage === 2 ? 'active' : ''}" data-stage="2">STAGE 3 · 보라 유령 (팬텀 풍)</button>
+          <button type="button" class="stage-btn ${selectedStage === 3 ? 'active' : ''}" data-stage="3">STAGE 4 · 빨강 용암 (마그마 풍)</button>
+          <button type="button" class="stage-btn ${selectedStage === 4 ? 'active' : ''}" data-stage="4">STAGE 5 · 초록 덩굴 (이상해꽃 풍)</button>
+        </div>
+        <button type="button" class="primary-btn" id="start-btn">선택한 스테이지 시작</button>
+      `;
+      bindMenuEvents();
+    }
+
+    function endGame() {
+      state = 'gameover';
+      renderMenu(
+        '체력이 모두 소진되었습니다',
+        `STAGE ${stageIndex + 1} (${BOSSES[stageIndex].name})에서 쓰러졌습니다. 다른 스테이지를 고르거나 다시 도전하세요.`
+      );
+    }
+
+    function startGame(stageIdx = selectedStage) {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      resetPlayer();
+      startStage(stageIdx);
+      state = 'playing';
+      screenEl.style.display = 'none';
+      lastTime = performance.now();
+      draw();
+      rafId = requestAnimationFrame(loop);
+    }
+
+    function loop(now) {
+      if (state !== 'playing') return;
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      update(dt);
+      draw();
+      if (state === 'playing') {
+        rafId = requestAnimationFrame(loop);
+      }
+    }
+
+    bindMenuEvents();
+    draw();
+  </script>
+</body>
+</html>
