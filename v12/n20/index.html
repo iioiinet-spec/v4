@@ -1,0 +1,587 @@
+<!DOCTYPE html> <!-- HTML5 문서임을 선언 -->
+<html lang="ko"> <!-- 문서의 기본 언어를 한국어로 설정 -->
+<head> <!-- 문서의 메타 정보 영역 시작 -->
+  <meta charset="UTF-8"> <!-- 한글 깨짐 방지를 위한 UTF-8 인코딩 설정 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"> <!-- 모바일/태블릿 화면 크기에 맞추는 뷰포트 설정 -->
+  <title>크리스마스 카드</title> <!-- 브라우저 탭에 표시될 제목 -->
+  <style> /* CSS 스타일 영역 시작 */
+    /* 여기만 고치세요 */
+    :root { /* CSS 전역 변수를 선언하는 루트 선택자 */
+      --sky: #254574;   /* 밤하늘 위쪽 색상 */
+      --sky2: #ff7300;  /* 밤하늘 아래쪽 색상 */
+      --snow: #ffffff;  /* 눈송이 색상 */
+      --msg: #00fbff;   /* 카드 글씨 색상 */
+      --green: #2d9f60; /* 트리 잎 색상 */
+    } /* :root 변수 선언 끝 */
+
+    * { /* 모든 HTML 요소에 공통 적용 */
+      box-sizing: border-box; /* 테두리와 안쪽 여백을 요소 크기에 포함 */
+      margin: 0; /* 기본 바깥 여백 제거 */
+      padding: 0; /* 기본 안쪽 여백 제거 */
+    } /* 공통 초기화 끝 */
+
+    body { /* 페이지 전체 본문 스타일 */
+      min-height: 100vh; /* 화면 전체 높이를 최소 높이로 설정 */
+      display: flex; /* 자식 요소를 중앙 정렬하기 위해 플렉스 박스 사용 */
+      flex-direction: column; /* 카드 아래에 입력 폼이 세로로 배치되도록 설정 */
+      align-items: center; /* 가로 방향 가운데 정렬 */
+      justify-content: center; /* 세로 방향 가운데 정렬 */
+      background-color: #0b101b; /* 카드 바깥쪽 어두운 배경색 */
+      padding: 20px; /* 작은 화면에서 카드가 벽에 붙지 않도록 여백 추가 */
+      font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", sans-serif; /* 기본 시스템 글꼴 지정 */
+    } /* body 스타일 끝 */
+
+    .card { /* 세로로 긴 3:4 크리스마스 카드 영역 */
+      position: relative; /* 내부 canvas, SVG, 글씨를 절대 위치로 겹치기 위한 기준 */
+      width: min(92vw, 450px); /* 화면 너비의 92%와 최대 450px 중 작은 값 선택 */
+      aspect-ratio: 3 / 4; /* 가로:세로 비율을 3:4로 고정 */
+      background: linear-gradient(to bottom, var(--sky), var(--sky2)); /* 위에서 아래로 밤하늘 그라데이션 */
+      border-radius: 20px; /* 카드 모서리를 둥글게 처리 */
+      overflow: hidden; /* 카드 밖으로 나가는 눈송이를 숨김 */
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5); /* 카드에 입체감을 주는 그림자 */
+    } /* .card 스타일 끝 */
+
+    #snowCanvas { /* 눈송이를 그릴 캔버스 */
+      position: absolute; /* 카드 위에 겹쳐지도록 절대 위치 지정 */
+      top: 0; /* 카드의 맨 위에 붙임 */
+      left: 0; /* 카드의 맨 왼쪽에 붙임 */
+      width: 100%; /* 카드의 가로 전체를 덮음 */
+      height: 100%; /* 카드의 세로 전체를 덮음 */
+      pointer-events: none; /* 마우스 클릭이나 터치가 캔버스를 통과하도록 설정 */
+      z-index: 2; /* SVG 언덕·트리 위, 글씨 아래에 배치해 앞쪽에도 눈이 내리게 함 */
+    } /* #snowCanvas 스타일 끝 */
+
+    .scene { /* 카드 아래쪽 40% 안에 언덕·트리를 담는 SVG 장면 영역 */
+      position: absolute; /* 카드 하단에 고정하기 위한 절대 위치 */
+      left: 0; /* 왼쪽 끝에 맞춤 */
+      bottom: 0; /* 바닥 끝에 맞춤 */
+      width: 100%; /* 카드 가로 전체 너비 */
+      height: 100%; /* 하늘 별까지 담기 위해 전체 높이 사용(언덕·트리는 아래 40%에만 그림) */
+      pointer-events: none; /* 클릭/터치가 통과하도록 설정 */
+      z-index: 1; /* 배경 위, 캔버스·글씨 아래에 배치 */
+    } /* .scene 스타일 끝 */
+
+    .light { /* 트리에 달리는 전구 공통 스타일 */
+      animation: twinkle 2.6s ease-in-out infinite; /* 2.6초 주기로 부드럽게 깜빡임 */
+      transform-box: fill-box; /* 도형 자체의 중심을 기준으로 크기 변형 */
+      transform-origin: center; /* 전구 가운데를 기준점으로 설정 */
+    } /* .light 스타일 끝 */
+
+    .scene.lights-on .light { /* 전구 켜기 상태 */
+      animation: twinkle 2.6s ease-in-out infinite; /* 깜빡임 활성화 */
+    } /* lights-on 끝 */
+
+    .scene:not(.lights-on) .light { /* showCard 전에는 전구 대기 */
+      opacity: 0.12; /* 꺼진 듯 어둡게 */
+      animation: none; /* 애니메이션 정지 */
+    } /* lights-off 끝 */
+
+    .star-twinkle { /* 하늘의 작은 별과 트리 꼭대기 별 반짝임 */
+      animation: twinkle 3.2s ease-in-out infinite; /* 은은하게 반짝이는 애니메이션 */
+      transform-box: fill-box; /* 도형 자체를 기준으로 변형 */
+      transform-origin: center; /* 별 중심 기준 */
+    } /* .star-twinkle 스타일 끝 */
+
+    @keyframes twinkle { /* 깜빡임 키프레임 애니메이션 */
+      0%, 100% { opacity: 0.35; transform: scale(0.85); } /* 어둡고 살짝 작아진 상태 */
+      50% { opacity: 1; transform: scale(1.18); } /* 가장 밝고 살짝 커진 상태 */
+    } /* twinkle 애니메이션 끝 */
+
+    .message { /* 카드에 표시될 메시지 영역 (위쪽 62% 안에만 제한) */
+      position: absolute; /* 카드 상단 기준 위치 지정 */
+      top: 0; /* 카드 맨 위에서 시작 */
+      left: 0; /* 왼쪽 끝 기준 */
+      width: 100%; /* 카드 전체 너비 */
+      height: 62%; /* 글씨는 카드 위쪽 62% 안에만 제한해 트리와 겹치지 않게 함 */
+      padding: 28px 24px 12px; /* 내부 여백 */
+      display: flex; /* 메시지 정렬용 플렉스 */
+      flex-direction: column; /* 세로 배치 */
+      align-items: center; /* 가로 중앙 정렬 */
+      justify-content: center; /* 62% 영역 안에서 세로 중앙 정렬 */
+      text-align: center; /* 여러 줄 텍스트 가운데 정렬 */
+      overflow: hidden; /* 트리 영역 침범 방지 */
+      z-index: 3; /* 눈송이 캔버스보다 위에 글씨가 선명하게 보이도록 설정 */
+      color: var(--msg); /* CSS 변수로 지정한 글씨 색상 적용 */
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); /* 글씨가 하늘 위에서 더 선명하게 보이도록 그림자 추가 */
+    } /* .message 스타일 끝 */
+
+    #toText { /* 받는 사람 글씨 스타일 */
+      font-size: clamp(1.2rem, 4.2vw, 1.55rem); /* 화면 크기에 맞춰 유연하게 변하는 크기 */
+      font-weight: 700; /* 굵은 글씨 */
+      margin-bottom: 14px; /* 메시지 본문과의 간격 */
+      letter-spacing: 0.04em; /* 글자 간격을 살짝 넓힘 */
+    } /* #toText 스타일 끝 */
+
+    #msgText { /* 여러 줄 메시지 본문 스타일 */
+      font-size: clamp(1.05rem, 3.8vw, 1.32rem); /* 화면 크기에 맞춰 유연하게 변하는 크기 */
+      line-height: 1.7; /* 줄 간격을 읽기 편하게 설정 */
+      margin-bottom: 16px; /* 보내는 사람과의 간격 */
+      word-break: keep-all; /* 한글 단어가 어색하게 끊기지 않도록 설정 */
+    } /* #msgText 스타일 끝 */
+
+    #fromText { /* 보내는 사람 글씨 스타일 */
+      font-size: clamp(1rem, 3.5vw, 1.2rem); /* 화면 크기에 맞춰 유연하게 변하는 크기 */
+      font-weight: 600; /* 약간 굵은 글씨 */
+      opacity: 0; /* 기본 숨김(.show 클래스로 표시) */
+    } /* #fromText 스타일 끝 */
+
+    .reveal-item { /* 받는 사람·보내는 사람 등장용 */
+      opacity: 0; /* 처음엔 숨김 */
+      transform: translateY(14px); /* 아래에서 시작 */
+      transition: opacity 0.5s ease, transform 0.5s ease; /* 부드러운 떠오름 */
+    } /* .reveal-item 끝 */
+
+    .reveal-item.show { /* 등장 상태 */
+      opacity: 1; /* 표시 */
+      transform: translateY(0); /* 제자리 */
+    } /* .reveal-item.show 끝 */
+
+    .char-rise { /* 메시지 한 글자씩 떠오르기 */
+      display: inline-block; /* transform 적용을 위해 인라인 블록 */
+      opacity: 0; /* 시작 시 투명 */
+      transform: translateY(12px); /* 아래에서 시작 */
+      animation: charRise 0.35s ease forwards; /* 위로 떠오르며 나타남 */
+    } /* .char-rise 끝 */
+
+    @keyframes charRise { /* 한 글자 떠오름 키프레임 */
+      to { opacity: 1; transform: translateY(0); } /* 최종 위치·투명도 */
+    } /* charRise 끝 */
+
+    .controls { /* 카드 아래 입력칸 3개와 버튼 영역 */
+      width: min(92vw, 450px); /* 카드와 같은 폭으로 맞춤 */
+      margin-top: 14px; /* 카드와 입력 영역 사이 간격 */
+      display: flex; /* 세로로 쌓기 위한 플렉스 */
+      flex-direction: column; /* 입력 행과 버튼 세로 배치 */
+      gap: 8px; /* 요소 간 간격 */
+      color: #e6eef8; /* 입력창 라벨 글씨 색 */
+      font-size: 0.9rem; /* 라벨 글자 크기 */
+    } /* .controls 끝 */
+
+    .controls label { /* 각 입력칸의 라벨 */
+      display: flex; /* 라벨 텍스트와 입력칸을 세로로 정렬 */
+      flex-direction: column; /* 세로 배치 */
+      gap: 4px; /* 라벨과 입력칸 사이 간격 */
+    } /* .controls label 끝 */
+
+    .controls input, .controls textarea { /* 받는 사람/보내는 사람/메시지 입력칸 */
+      width: 100%; /* 가로 꽉 채움 */
+      padding: 9px 11px; /* 내부 여백 */
+      border-radius: 10px; /* 둥근 모서리 */
+      border: 1px solid rgba(255, 255, 255, 0.25); /* 은은한 테두리 */
+      background: rgba(255, 255, 255, 0.08); /* 어두운 반투명 배경 */
+      color: #ffffff; /* 입력 글씨 색 */
+      font-family: inherit; /* 페이지 글꼴 상속 */
+      font-size: 0.95rem; /* 입력 글자 크기 */
+    } /* 입력칸 스타일 끝 */
+
+    .controls textarea { /* 여러 줄 메시지 입력칸 */
+      resize: vertical; /* 세로 크기 조절만 허용 */
+      min-height: 64px; /* 기본 높이 */
+      line-height: 1.5; /* 줄 간격 */
+    } /* textarea 스타일 끝 */
+
+    .btn-row { /* 카드 보여주기·캐럴 버튼을 나란히 놓는 행 */
+      display: flex; /* 가로 플렉스 배치 */
+      gap: 8px; /* 두 버튼 사이 간격 */
+      margin-top: 4px; /* 입력칸과의 간격 */
+    } /* .btn-row 끝 */
+
+    .controls button { /* 버튼 공통 스타일 */
+      flex: 1; /* 두 버튼이 같은 너비를 나눠 가짐 */
+      padding: 11px 14px; /* 버튼 여백 */
+      border: none; /* 기본 테두리 제거 */
+      border-radius: 10px; /* 둥근 모서리 */
+      background: var(--msg); /* 포인트 색상 적용 */
+      color: #0b101b; /* 대비를 높인 어두운 글씨 */
+      font-weight: 700; /* 굵은 글씨 */
+      font-size: 0.95rem; /* 버튼 글자 크기 */
+      cursor: pointer; /* 손가락 커서 */
+      transition: transform 0.1s ease, filter 0.15s ease; /* 클릭감 효과 */
+    } /* 버튼 스타일 끝 */
+
+    .controls button:active { /* 버튼 누를 때 살짝 작아지는 효과 */
+      transform: scale(0.98); /* 축소 효과 */
+    } /* active 끝 */
+
+    .controls .carol-btn { /* "캐럴 켜기/끄기" 토글 버튼 */
+      background: rgba(255, 255, 255, 0.14); /* 기본은 어두운 반투명 버튼 */
+      color: var(--msg); /* 카드 글씨와 같은 포인트 색 */
+      border: 1px solid rgba(255, 255, 255, 0.3); /* 은은한 테두리 */
+    } /* .carol-btn 끝 */
+
+    .controls .carol-btn.is-on { /* 캐럴 재생 중 상태 */
+      background: #f3c969; /* 켜짐 표시용 따뜻한 빛 색 */
+      color: #0b101b; /* 대비를 높인 어두운 글씨 */
+      border-color: #f3c969; /* 테두리도 같은 색으로 맞춤 */
+    } /* .carol-btn.is-on 끝 */
+  </style> <!-- CSS 스타일 영역 끝 -->
+</head> <!-- head 영역 끝 -->
+<body> <!-- 화면에 보이는 본문 영역 시작 -->
+  <main class="card" id="card"> <!-- 3:4 비율의 카드 컨테이너 -->
+    <canvas id="snowCanvas"></canvas> <!-- 눈이 내리는 효과를 그릴 캔버스 -->
+
+    <svg class="scene" id="scene" viewBox="0 0 300 400" preserveAspectRatio="xMidYMax slice"> <!-- 3:4 비율의 SVG 장면 (언덕·트리는 y=240~400, 아래쪽 40% 안에만 배치) -->
+      <g id="skyStars"></g> <!-- 하늘의 작은 별들을 JS로 채울 그룹 -->
+
+      <path d="M0,360 Q75,332 160,355 T300,342 L300,400 L0,400 Z" fill="#e6eef8" opacity="0.9"></path> <!-- 뒤쪽 눈 쌓인 언덕 -->
+      <path d="M0,374 Q90,348 185,368 T300,360 L300,400 L0,400 Z" fill="#ffffff"></path> <!-- 앞쪽 눈 쌓인 언덕 -->
+
+      <rect x="141" y="346" width="18" height="28" rx="3" fill="#6b4423"></rect> <!-- 트리 아래 갈색 밑동 -->
+
+      <polygon points="150,292 92,350 208,350" fill="var(--green)"></polygon> <!-- 트리 3층 (맨 아래 가장 큰 삼각형) -->
+      <polygon points="150,270 104,318 196,318" fill="var(--green)"></polygon> <!-- 트리 2층 (가운데 삼각형) -->
+      <polygon points="150,252 118,288 182,288" fill="var(--green)"></polygon> <!-- 트리 1층 (맨 위 작은 삼각형) -->
+
+      <polygon points="150,240 153.5,248.5 162.5,249.2 155.6,255.1 157.7,264 150,259.2 142.3,264 144.4,255.1 137.5,249.2 146.5,248.5" fill="#f3c969" class="star-twinkle"></polygon> <!-- 트리 꼭대기 별 (y=240부터 시작, 정확히 아래 40% 경계 안) -->
+
+      <g id="treeLights"></g> <!-- 트리에 달 전구 27개를 JS로 채울 그룹 -->
+    </svg> <!-- SVG 장면 끝 -->
+
+    <div class="message"> <!-- 카드 상단 62% 안의 메시지 영역 -->
+      <p id="toText" class="reveal-item"></p> <!-- 받는 사람 표시 영역 -->
+      <p id="msgText"></p> <!-- 한 글자씩 떠오르는 메시지 영역(줄바꿈 유지) -->
+      <p id="fromText" class="reveal-item"></p> <!-- 보내는 사람 표시 영역 -->
+    </div> <!-- 메시지 영역 끝 -->
+  </main> <!-- 카드 컨테이너 끝 -->
+
+  <section class="controls" aria-label="카드 내용 입력"> <!-- 카드 아래 입력 폼 -->
+    <label>받는 사람 <input id="toInput" type="text" value="할머니께"></label> <!-- 받는 사람 입력칸 -->
+    <label>메시지 <textarea id="msgInput">벌써 2026년이 끝나내요.
+내년에도 놀러가요.</textarea></label> <!-- 여러 줄 메시지 입력칸 -->
+    <label>보내는 사람 <input id="fromInput" type="text" value="현우올림"></label> <!-- 보내는 사람 입력칸 -->
+    <div class="btn-row"> <!-- 버튼 묶음 -->
+      <button id="showCardBtn" type="button">카드 보여주기</button> <!-- 연출 시작 버튼 -->
+      <button id="carolBtn" class="carol-btn" type="button" aria-pressed="false">캐럴 켜기</button> <!-- 캐럴 켜기/끄기 토글 버튼 -->
+    </div> <!-- 버튼 묶음 끝 -->
+  </section> <!-- 입력 폼 끝 -->
+
+  <script> /* 자바스크립트 영역 시작 */
+    /* 여기만 고치세요 — 악보 배열: [음 이름, 길이(초)] (쉼표 'REST'는 휴표) */
+    var CAROL_SCORE = [ /* 나중에 주시는 악보 배열로 이 부분만 교체 */
+      ['E5', 0.35], ['E5', 0.35], ['E5', 0.7], /* 징글벨 도입 예시 */
+      ['E5', 0.35], ['E5', 0.35], ['E5', 0.7], /* 반복 구절 예시 */
+      ['E5', 0.35], ['G5', 0.35], ['C5', 0.45], ['D5', 0.25], ['E5', 0.9] /* 마무리 예시 */
+    ]; /* CAROL_SCORE 끝 */
+
+    /* ── 1) 눈 내리는 캔버스 ── */
+    var card = document.getElementById('card'); /* 카드 요소를 가져옴 */
+    var canvas = document.getElementById('snowCanvas'); /* 캔버스 요소를 가져옴 */
+    var ctx = canvas.getContext('2d'); /* 2D 그리기 도구를 가져옴 */
+
+    var W = 0; /* 캔버스의 현재 너비를 저장할 변수 */
+    var H = 0; /* 캔버스의 현재 높이를 저장할 변수 */
+    var flakes = []; /* 모든 눈송이 정보를 하나로 모으는 배열 */
+    var snowColor = getComputedStyle(document.documentElement).getPropertyValue('--snow').trim(); /* CSS 변수의 눈 색상을 읽어옴 */
+
+    function rand(min, max) { /* min과 max 사이의 무작위 실수를 반환하는 함수 */
+      return Math.random() * (max - min) + min; /* 계산된 난수 반환 */
+    } /* rand 함수 끝 */
+
+    function resize() { /* 화면 크기가 바뀔 때 캔버스 크기를 다시 맞추는 함수 */
+      var rect = card.getBoundingClientRect(); /* 현재 카드의 실제 화면 크기를 측정 */
+      var dpr = window.devicePixelRatio || 1; /* 고해상도 디스플레이를 위한 픽셀 비율 */
+      W = rect.width; /* 논리적 너비를 저장 */
+      H = rect.height; /* 논리적 높이를 저장 */
+      canvas.width = Math.round(W * dpr); /* 실제 캔버스 픽셀 너비 설정 */
+      canvas.height = Math.round(H * dpr); /* 실제 캔버스 픽셀 높이 설정 */
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); /* 선명하게 그려지도록 좌표 비율 맞춤 */
+    } /* resize 함수 끝 */
+
+    function makeFlakes(n) { /* 지정된 개수(n)만큼 눈송이를 만들어 배열에 넣는 함수 */
+      flakes = []; /* 기존 눈송이 배열 초기화 */
+      for (var i = 0; i < n; i++) { /* 0부터 n-1까지 반복 */
+        flakes.push({ /* 눈송이 하나를 객체로 만들어 배열에 추가 */
+          x: rand(0, W), /* 처음 가로 위치 (무작위) */
+          y: rand(0, H), /* 처음 세로 위치 (무작위) */
+          r: rand(1, 3.2), /* 크기 — 보통 */
+          s: rand(0.12, 0.45), /* 속도 — 느리게 */
+          w: rand(0.5, 1.6), /* 흔들림 — 보통 */
+          p: rand(0, Math.PI * 2) /* 좌우 흔들림의 시작 위상(각도) */
+        }); /* 눈송이 객체 추가 끝 */
+      } /* 반복문 끝 */
+    } /* makeFlakes 함수 끝 */
+
+    function draw() { /* 매 프레임마다 눈을 지우고 다시 그리는 함수 */
+      ctx.clearRect(0, 0, W, H); /* 이전 프레임에 그린 눈송이를 깨끗이 지움 */
+      ctx.fillStyle = snowColor; /* 눈송이를 채울 색상을 CSS 변수 색상으로 지정 */
+
+      for (var i = 0; i < flakes.length; i++) { /* 배열 안의 모든 눈송이를 순회 */
+        var f = flakes[i]; /* 현재 처리할 눈송이 객체 */
+
+        f.p += 0.015; /* 흔들림 각도를 조금씩 증가시킴 */
+        f.y += f.s; /* 설정된 속도만큼 아래로 이동 */
+        f.x += Math.sin(f.p) * f.w * 0.25; /* sin 함수를 이용해 좌우로 부드럽게 흔들림 */
+
+        if (f.y - f.r > H) { /* 눈송이가 카드 바닥 밖으로 나갔다면 */
+          f.y = -f.r; /* 다시 카드 맨 위 바로 바깥으로 올림 */
+          f.x = rand(0, W); /* 다시 내려올 가로 위치를 무작위로 지정 */
+        } /* 바닥 체크 끝 */
+
+        if (f.x > W + f.r) { /* 눈송이가 오른쪽 밖으로 나갔다면 */
+          f.x = -f.r; /* 왼쪽 끝으로 자연스럽게 이어지게 함 */
+        } else if (f.x < -f.r) { /* 눈송이가 왼쪽 밖으로 나갔다면 */
+          f.x = W + f.r; /* 오른쪽 끝으로 자연스럽게 이어지게 함 */
+        } /* 좌우 경계 체크 끝 */
+
+        ctx.beginPath(); /* 새로운 도형 그리기 시작 */
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); /* 원 모양의 눈송이 경로 생성 */
+        ctx.fill(); /* 눈송이 내부를 색상으로 채움 */
+      } /* 눈송이 순회 끝 */
+
+      requestAnimationFrame(draw); /* 다음 화면 갱신 타이밍에 draw 함수를 다시 호출 */
+    } /* draw 함수 끝 */
+
+    /* ── 2) 트리 전구(27개) 및 하늘 별 생성 ── */
+    function makeDecorations() { /* 트리의 전구 27개와 하늘 별을 생성하는 함수 */
+      var svgNS = 'http://www.w3.org/2000/svg'; /* SVG 요소를 만들기 위한 네임스페이스 */
+      var lightsGroup = document.getElementById('treeLights'); /* 전구를 담을 SVG 그룹 */
+      var starsGroup = document.getElementById('skyStars'); /* 하늘 별을 담을 SVG 그룹 */
+
+      var colors = ['#f3c969', '#00ffe1', '#7fd4ff', '#e205ff', '#94ff94']; /* 전구 색상 배열 */
+
+      var rows = [ /* 트리 층별로 전구를 줄지어 달 좌표 정보 (총 27개) */
+        { y: 274, x1: 128, x2: 172, count: 4 }, /* 1층 윗줄 (4개) */
+        { y: 286, x1: 120, x2: 180, count: 5 }, /* 1층 아랫줄 (5개) */
+        { y: 304, x1: 114, x2: 186, count: 5 }, /* 2층 윗줄 (5개) */
+        { y: 316, x1: 106, x2: 194, count: 6 }, /* 2층 아랫줄 (6개) */
+        { y: 340, x1: 98, x2: 202, count: 7 } /* 3층 아랫줄 (7개) */
+      ]; /* 층별 전구 좌표 배열 끝 (4+5+5+6+7 = 27개) */
+
+      var n = 0; /* 전구 순번 카운터 */
+      for (var r = 0; r < rows.length; r++) { /* 각 줄을 순회 */
+        var row = rows[r]; /* 현재 줄 정보 */
+        for (var i = 0; i < row.count; i++) { /* 줄 안의 전구 개수만큼 반복 */
+          var ratio = row.count === 1 ? 0.5 : i / (row.count - 1); /* 가로 배치 비율 계산 */
+          var cx = row.x1 + (row.x2 - row.x1) * ratio; /* 전구 가로 좌표 */
+          var cy = row.y + Math.sin(ratio * Math.PI) * 3; /* 살짝 처진 줄 모양을 위한 세로 좌표 */
+
+          var b = document.createElementNS(svgNS, 'circle'); /* SVG 원 요소로 전구 생성 */
+          b.setAttribute('cx', cx.toFixed(1)); /* 전구 가로 중심 */
+          b.setAttribute('cy', cy.toFixed(1)); /* 전구 세로 중심 */
+          b.setAttribute('r', '2.8'); /* 전구 반지름 */
+          b.setAttribute('fill', colors[n % colors.length]); /* 색상을 번갈아 가며 지정 */
+          b.setAttribute('class', 'light'); /* 깜빡임 CSS 클래스 적용 */
+          b.style.animationDelay = (n * 0.17) + 's'; /* 전구마다 0.17초씩 시작 시각을 어긋나게 설정 */
+          lightsGroup.appendChild(b); /* 전구 그룹에 추가 */
+          n++; /* 다음 전구 순번 증가 */
+        } /* 줄 안 전구 반복 끝 */
+      } /* 전체 줄 반복 끝 */
+
+      var starCoords = [ /* 카드 가운데(글씨 자리)를 피해 배치한 하늘 별 좌표 [x, y, 크기] */
+        [28, 32, 1.8], [72, 24, 1.3], [122, 18, 1.6], [198, 22, 1.4], [254, 34, 1.9], /* 위쪽 가장자리 */
+        [24, 78, 1.4], [274, 72, 1.5], [18, 132, 1.6], [280, 128, 1.3], /* 양옆 바깥쪽 */
+        [32, 188, 1.5], [64, 218, 1.2], [268, 186, 1.7], [238, 220, 1.3], /* 글씨 아래 양옆 */
+        [44, 250, 1.1], [258, 248, 1.2] /* 트리 양옆 하늘 */
+      ]; /* 하늘 별 좌표 배열 끝 */
+
+      for (var s = 0; s < starCoords.length; s++) { /* 별 좌표 배열 순회 */
+        var st = document.createElementNS(svgNS, 'circle'); /* SVG 원 요소로 작은 별 생성 */
+        st.setAttribute('cx', starCoords[s][0]); /* 별 가로 위치 */
+        st.setAttribute('cy', starCoords[s][1]); /* 별 세로 위치 */
+        st.setAttribute('r', starCoords[s][2]); /* 별 크기 */
+        st.setAttribute('fill', '#fff8d6'); /* 은은한 별빛 색상 */
+        st.setAttribute('class', 'star-twinkle'); /* 반짝임 CSS 클래스 적용 */
+        st.style.animationDelay = (s * 0.29) + 's'; /* 별마다 반짝이는 시작 시각을 다르게 설정 */
+        starsGroup.appendChild(st); /* 별 그룹에 추가 */
+      } /* 하늘 별 반복 끝 */
+    } /* makeDecorations 함수 끝 */
+
+    resize(); /* 처음 실행 시 캔버스 크기를 카드에 맞춤 */
+    makeFlakes(160); /* 눈송이 160개 생성 */
+    makeDecorations(); /* 전구와 별 생성 실행 */
+    draw(); /* 눈 애니메이션 루프 시작 */
+
+    window.addEventListener('resize', function () { /* 브라우저 창 크기가 바뀔 때 실행 */
+      var oldW = W; /* 바뀌기 전 너비 저장 */
+      var oldH = H; /* 바뀌기 전 높이 저장 */
+      resize(); /* 캔버스 크기 다시 맞춤 */
+      for (var i = 0; i < flakes.length; i++) { /* 기존 눈송이 위치를 새 크기에 비례해 조정 */
+        flakes[i].x = oldW > 0 ? (flakes[i].x / oldW) * W : rand(0, W); /* 가로 위치 비율 유지 */
+        flakes[i].y = oldH > 0 ? (flakes[i].y / oldH) * H : rand(0, H); /* 세로 위치 비율 유지 */
+      } /* 위치 조정 반복문 끝 */
+    }); /* resize 이벤트 리스너 끝 */
+
+    /* ── 3) 카드 타임라인 연출 (at) ── */
+    var timers = []; /* 이전 재생 타이머를 보관해 중복 클릭 시 꼬임 방지 */
+
+    function at(ms, fn) { /* 지정 시각(ms)에 할 일을 예약하는 헬퍼 */
+      timers.push(setTimeout(fn, ms)); /* 타이머 등록 및 기록 */
+    } /* at 함수 끝 */
+
+    function clearTimers() { /* 진행 중인 연출 타이머 초기화 */
+      for (var i = 0; i < timers.length; i++) { /* 등록된 타이머 순회 */
+        clearTimeout(timers[i]); /* 타이머 취소 */
+      } /* 반복 끝 */
+      timers = []; /* 배열 비움 */
+    } /* clearTimers 끝 */
+
+    function 전구_켜기() { /* 트리와 하늘 전구 점등 */
+      document.getElementById('scene').classList.add('lights-on'); /* 전구 애니메이션 활성 */
+    } /* 전구_켜기 끝 */
+
+    function 받는사람_띄우기(to) { /* 받는 사람 등장 */
+      var el = document.getElementById('toText'); /* 대상 요소 */
+      el.textContent = to; /* 텍스트 주입 */
+      el.classList.add('show'); /* 떠오르며 표시 */
+    } /* 받는사람_띄우기 끝 */
+
+    function 메시지_한글자씩(msg) { /* 줄바꿈을 유지하며 한 글자씩 떠오르게 출력 */
+      var el = document.getElementById('msgText'); /* 대상 요소 */
+      el.innerHTML = ''; /* 기존 글자 초기화 */
+      var lines = msg.split('\n'); /* \n 기준 줄 분리 */
+      var idx = 0; /* 전체 글자 순번 */
+
+      for (var l = 0; l < lines.length; l++) { /* 각 줄 순회 */
+        var lineDiv = document.createElement('div'); /* 한 줄 컨테이너 */
+        var chars = Array.from(lines[l]); /* 이모지/한글 안전 분리 */
+        for (var c = 0; c < chars.length; c++) { /* 글자별 span 생성 */
+          var span = document.createElement('span'); /* 글자 요소 */
+          span.className = 'char-rise'; /* 떠오름 애니메이션 */
+          span.textContent = chars[c] === ' ' ? '\u00A0' : chars[c]; /* 공백 유지 */
+          span.style.animationDelay = (idx * 70) + 'ms'; /* 글자 간격 70ms */
+          lineDiv.appendChild(span); /* 줄에 추가 */
+          idx++; /* 순번 증가 */
+        } /* 글자 루프 끝 */
+        el.appendChild(lineDiv); /* 메시지에 줄 추가 */
+      } /* 줄 루프 끝 */
+    } /* 메시지_한글자씩 끝 */
+
+    function 보내는사람_띄우기(from) { /* 보내는 사람 등장 */
+      var el = document.getElementById('fromText'); /* 대상 요소 */
+      el.textContent = from; /* 텍스트 주입 */
+      el.classList.add('show'); /* 떠오르며 표시 */
+    } /* 보내는사람_띄우기 끝 */
+
+    function showCard() { /* 카드 타임라인 연출 실행 */
+      clearTimers(); /* 기존 타이머 정리 */
+      document.getElementById('scene').classList.remove('lights-on'); /* 전구 리셋 */
+      var toEl = document.getElementById('toText'); /* 받는 사람 요소 */
+      var fromEl = document.getElementById('fromText'); /* 보내는 사람 요소 */
+      toEl.classList.remove('show'); /* 상태 초기화 */
+      fromEl.classList.remove('show'); /* 상태 초기화 */
+      document.getElementById('msgText').innerHTML = ''; /* 메시지 초기화 */
+
+      var to   = document.getElementById('toInput').value; /* 받는 사람 입력값 */
+      var msg  = document.getElementById('msgInput').value; /* 여러 줄 메시지 입력값 */
+      var from = document.getElementById('fromInput').value; /* 보내는 사람 입력값 */
+
+      at(200,  function () { 전구_켜기(); }); /* 0.2초: 전구 켜기 */
+      at(400,  function () { 받는사람_띄우기(to); }); /* 0.4초: 받는 사람 */
+      at(1000, function () { 메시지_한글자씩(msg); }); /* 1.0초: 메시지(70ms 간격) */
+      at(3700, function () { 보내는사람_띄우기(from); }); /* 3.7초: 보내는 사람 */
+    } /* showCard 끝 */
+
+    document.getElementById('showCardBtn').addEventListener('click', showCard); /* 버튼 클릭 시 카드 재생 */
+
+    /* ── 4) Web Audio 캐럴 플레이어 ── */
+    var NOTE_FREQ = { /* 음 이름과 주파수(Hz)를 짝지은 표 */
+      REST: 0, /* 쉼표 */
+      C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, B4: 493.88, /* 4옥타브 */
+      C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.00, B5: 987.77, /* 5옥타브 */
+      C6: 1046.50 /* 6옥타브 */
+    }; /* NOTE_FREQ 끝 */
+
+    var audioCtx = null; /* 사용자 클릭 후 생성할 Web Audio 컨텍스트 */
+    var masterGain = null; /* 전체 볼륨 및 페이드아웃 제어용 게인 노드 */
+    var carolPlaying = false; /* 현재 캐럴 재생 여부 */
+    var carolTimer = null; /* 다음 음 예약 타이머 */
+    var carolIndex = 0; /* 현재 재생 중인 악보 위치 */
+
+    function ensureAudio() { /* 첫 클릭 시 Web Audio 노드 초기화 */
+      if (!audioCtx) { /* 컨텍스트가 없을 때만 생성 */
+        var AudioContextClass = window.AudioContext || window.webkitAudioContext; /* 브라우저 호환 */
+        audioCtx = new AudioContextClass(); /* 오디오 컨텍스트 생성 */
+        masterGain = audioCtx.createGain(); /* 마스터 게인 생성 */
+        masterGain.gain.setValueAtTime(0.0001, audioCtx.currentTime); /* 무음 시작 */
+        masterGain.connect(audioCtx.destination); /* 스피커 출력 연결 */
+      } /* 생성 끝 */
+      if (audioCtx.state === 'suspended') { /* 일시정지 상태면 재개 */
+        audioCtx.resume(); /* 사용자 제스처 내에서 활성화 */
+      } /* 재개 끝 */
+    } /* ensureAudio 끝 */
+
+    function playNote(noteName, durationSec) { /* 단일 음을 합성해 재생 */
+      var freq = NOTE_FREQ[noteName] || 0; /* 주파수 조회 */
+      var now = audioCtx.currentTime; /* 현재 오디오 시각 */
+      if (freq <= 0) { /* 쉼표면 소리 없이 길이만 대기 */
+        return; /* 즉시 반환 */
+      } /* 쉼표 처리 끝 */
+
+      var osc = audioCtx.createOscillator(); /* 오실레이터 생성 */
+      var noteGain = audioCtx.createGain(); /* 음별 엔벨로프 게인 */
+      osc.type = 'triangle'; /* 부드러운 벨/오르골 느낌의 파형 */
+      osc.frequency.setValueAtTime(freq, now); /* 음높이 설정 */
+
+      noteGain.gain.setValueAtTime(0.0001, now); /* 클릭 노이즈 방지 시작값 */
+      noteGain.gain.linearRampToValueAtTime(0.28, now + 0.025); /* 빠른 어택 */
+      noteGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.06, durationSec * 0.92)); /* 자연스러운 감쇠 */
+
+      osc.connect(noteGain); /* 오실레이터 → 음 게인 */
+      noteGain.connect(masterGain); /* 음 게인 → 마스터 게인 */
+
+      osc.start(now); /* 재생 시작 */
+      osc.stop(now + durationSec); /* 지정 길이 후 정지 */
+    } /* playNote 끝 */
+
+    function stepCarol() { /* 악보를 한 음씩 진행하고 끝나면 처음부터 반복 */
+      if (!carolPlaying || !CAROL_SCORE.length) { /* 꺼졌거나 빈 악보면 중단 */
+        return; /* 종료 */
+      } /* 가드 끝 */
+
+      var entry = CAROL_SCORE[carolIndex % CAROL_SCORE.length]; /* [음 이름, 길이] */
+      var noteName = entry[0]; /* 음 이름 */
+      var duration = entry[1]; /* 길이(초) */
+
+      playNote(noteName, duration); /* 현재 음 재생 */
+      carolIndex = (carolIndex + 1) % CAROL_SCORE.length; /* 다음 음(끝나면 0으로 루프) */
+
+      carolTimer = setTimeout(stepCarol, duration * 1000); /* 다음 음 예약 */
+    } /* stepCarol 끝 */
+
+    function startCarol() { /* 캐럴 켜기 */
+      ensureAudio(); /* 버튼 클릭 시점에 오디오 활성화 */
+      clearTimeout(carolTimer); /* 잔여 타이머 정리 */
+      carolPlaying = true; /* 재생 플래그 ON */
+      carolIndex = 0; /* 처음부터 시작 */
+
+      var now = audioCtx.currentTime; /* 현재 시각 */
+      masterGain.gain.cancelScheduledValues(now); /* 기존 페이드 예약 취소 */
+      masterGain.gain.setValueAtTime(Math.max(0.0001, masterGain.gain.value), now); /* 현재 볼륨 기준 */
+      masterGain.gain.exponentialRampToValueAtTime(0.75, now + 0.12); /* 부드럽게 페이드인 */
+
+      var btn = document.getElementById('carolBtn'); /* 버튼 참조 */
+      btn.textContent = '캐럴 끄기'; /* 라벨 변경 */
+      btn.classList.add('is-on'); /* 켜짐 스타일 */
+      btn.setAttribute('aria-pressed', 'true'); /* 접근성 상태 갱신 */
+
+      stepCarol(); /* 첫 음 재생 시작 */
+    } /* startCarol 끝 */
+
+    function stopCarol() { /* 뚝 끊지 않고 부드럽게 페이드아웃하며 정지 */
+      carolPlaying = false; /* 재생 플래그 OFF */
+      clearTimeout(carolTimer); /* 다음 음 예약 취소 */
+      carolTimer = null; /* 타이머 초기화 */
+
+      var btn = document.getElementById('carolBtn'); /* 버튼 참조 */
+      btn.textContent = '캐럴 켜기'; /* 라벨 복구 */
+      btn.classList.remove('is-on'); /* 켜짐 스타일 제거 */
+      btn.setAttribute('aria-pressed', 'false'); /* 접근성 상태 갱신 */
+
+      if (audioCtx && masterGain) { /* 오디오 노드가 있으면 부드럽게 감쇠 */
+        var now = audioCtx.currentTime; /* 현재 시각 */
+        masterGain.gain.cancelScheduledValues(now); /* 기존 스케줄 취소 */
+        masterGain.gain.setValueAtTime(Math.max(0.0001, masterGain.gain.value), now); /* 현재 볼륨 고정 */
+        masterGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45); /* 0.45초간 페이드아웃 */
+      } /* 페이드아웃 끝 */
+    } /* stopCarol 끝 */
+
+    document.getElementById('carolBtn').addEventListener('click', function () { /* 토글 클릭 핸들러 */
+      if (carolPlaying) { /* 켜져 있으면 끄기 */
+        stopCarol(); /* 부드럽게 종료 */
+      } else { /* 꺼져 있으면 켜기 */
+        startCarol(); /* 재생 시작 */
+      } /* 분기 끝 */
+    }); /* 클릭 리스너 끝 */
+  </script> <!-- 자바스크립트 영역 끝 -->
+</body> <!-- body 영역 끝 -->
+</html> <!-- HTML 문서 끝 -->
