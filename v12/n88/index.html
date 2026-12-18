@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>길건너 공룡</title>
+<meta name="claude:search" content="길건너 공룡은 공룡을 움직여 도로와 철길을 건너는 아케이드 게임이다. 방향키, 스와이프, 버튼으로 조작하며 자동차, 트럭, 버스, 빠른 기차를 피한다. 길건너 친구들(Crossy Road), 프로거 방식의 게임이다.">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#1d2630;color:#fff;font-family:system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;height:100vh;height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
+</style>
+</head>
+<body>
+<style>
+#wrap{position:relative;border-radius:14px;overflow:hidden;box-shadow:0 10px 30px #0008}
+canvas{display:block}
+#hud{position:absolute;top:8px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:center;font-weight:800;text-shadow:0 2px 3px #000a;font-size:20px}
+#best{font-size:13px;opacity:.9}
+#snd{background:#0006;border:0;border-radius:8px;color:#fff;font-size:16px;padding:4px 8px;cursor:pointer}
+#over{position:absolute;inset:0;background:#000a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:20px}
+#over h1{font-size:30px}
+#over p{font-size:14px;line-height:1.7}
+#go{font:800 18px inherit;font-family:inherit;background:#ffd23f;color:#222;border:0;border-radius:12px;padding:12px 30px;cursor:pointer}
+</style>
+<div id="wrap">
+  <canvas id="c" aria-label="길건너 공룡 게임 화면"></canvas>
+  <div id="hud"><div><div id="score">0</div><div id="best">최고 0</div></div><button id="snd" aria-label="소리 켜고 끄기">🔊</button></div>
+  <div id="over">
+    <h1 id="title">🦖 길건너 공룡</h1>
+    <p id="msg">풀밭은 안전해요.<br>🚗 🚚 🚌 를 피해 길을 건너세요.<br>🚂 기차는 예고 없이 빠르게 지나가요!<br><br>방향키 · WASD · 스와이프 · 버튼<br>(화면 터치 = 앞으로)<br>⚡ Z키 = 다음 풀밭까지 돌진 (초보자용)<br>최고 0~5: 2번 · 6~12: 1번 · 13 이상: 사용 불가</p>
+    <button id="go">시작하기</button>
+  </div>
+</div>
+<style>
+#pad{display:grid;grid-template-columns:repeat(3,64px);grid-template-rows:repeat(2,44px);gap:6px}
+#pad button{font-size:20px;border:0;border-radius:10px;background:#3b4a5c;color:#fff}
+#pad button:active{background:#5a6f88}
+#pad button:disabled{opacity:.35}
+</style>
+<div id="pad">
+  <button data-d="up" style="grid-column:2" aria-label="앞으로">▲</button>
+  <button data-d="dash" style="grid-column:3;grid-row:1;background:#c98a00" aria-label="다음 풀밭까지 돌진">⚡Z</button>
+  <button data-d="left" style="grid-column:1;grid-row:2" aria-label="왼쪽">◀</button>
+  <button data-d="down" style="grid-column:2;grid-row:2" aria-label="뒤로">▼</button>
+  <button data-d="right" style="grid-column:3;grid-row:2" aria-label="오른쪽">▶</button>
+</div>
+<script>
+const COLS=9, VIEW=13, HOP=0.11, DINO='🦖', SIZE=.6, CAR_W=.65, LANE_H=.68, MAX_LANES=6; // SIZE: 공룡·차량 이모지 크기(칸 기준)
+const cv=document.getElementById('c'), g=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+let T=40, rows=[], lanes=[], p, cam, score, best=0, state='ready', deadT=0, queued=null, shake=0, muted=false, time=0, flying=[], zLeft=0;
+// 최고 기록은 저장하지 않음: 나갔다 들어오면 모두 초기화
+
+function resize(){
+  const h=innerHeight-120, w=innerWidth-16;
+  T=Math.max(20,Math.floor(Math.min(w/COLS,h/VIEW,56)));
+  const d=window.devicePixelRatio||1;
+  cv.width=COLS*T*d; cv.height=VIEW*T*d;
+  cv.style.width=COLS*T+'px'; cv.style.height=VIEW*T+'px';
+  g.setTransform(d,0,0,d,0,0);
+}
+addEventListener('resize',resize);
+
+const rand=(a,b)=>a+Math.random()*(b-a);
+const KIND={
+  car:  {e:'🚗',w:CAR_W,  speed:[2.4,3.0],gap:[3,6]},
+  truck:{e:'🚚',w:CAR_W,  speed:[1.4,1.8],gap:[3,6]},
+  bus:  {e:'🚌',w:CAR_W*3,speed:[1.0,1.3],gap:[3.5,6.5]}
+};
+
+// ---------- 지형 만들기 ----------
+function addRow(row){ // y: 시작 지점부터의 거리, h: 줄 높이 (칸 기준)
+  const prev=rows[rows.length-1];
+  row.y=prev?prev.y+prev.h:0; row.h=row.type==='grass'?1:LANE_H;
+  rows.push(row);
+}
+function addGrass(n){
+  for(let i=0;i<n;i++){
+    const deco=[];
+    for(let c=0;c<COLS;c++) if(Math.random()<.22) deco.push([c+rand(.2,.8),rand(.25,.75),Math.random()<.25]);
+    addRow({type:'grass',deco});
+  }
+}
+function addLane(kind,dir){
+  const k=KIND[kind], r=rows.length, level=Math.min(1.6,1+r/250);
+  addRow({type:'road'});
+  const lane={kind,r,dir,speed:rand(...k.speed)*level,list:[]};
+  let x=rand(-4,-1);
+  while(x<COLS+4){ lane.list.push(x); x+=k.w+rand(...k.gap); }
+  lanes.push(lane);
+}
+function addRail(){
+  const r=rows.length;
+  addRow({type:'rail'});
+  lanes.push({kind:'train',r,dir:Math.random()<.5?1:-1,phase:'idle',t:rand(1,4),x:0});
+}
+// 풀밭 사이에 찻길과 기찻길을 섞어 n줄 이어 붙임
+function addSegment(n){
+  for(let i=0;i<n;i++){
+    const q=Math.random(), dir=Math.random()<.5?1:-1;
+    if(q<.22) addRail(); else addLane(q<.52?'car':q<.79?'truck':'bus',dir);
+  }
+}
+function extend(upTo){
+  while(rows.length<upTo){
+    addSegment(2+Math.floor(Math.random()*(MAX_LANES-1))); // 2~6줄
+    addGrass(1);
+  }
+}
+
+function reset(){
+  rows=[];lanes=[];
+  addGrass(3); // 시작 풀밭 뒤로는 매 판 무작위
+  extend(50);
+  p={c:4,r:2,fc:4,fr:2,t:1};
+  cam=0;score=0;queued=null;shake=0;flying=[];
+  zLeft=zLimit(best);showZ();
+  $('score').textContent=0; $('best').textContent='최고 '+best;
+}
+
+// ---------- 소리 ----------
+let ac;
+function beep(freq,dur,type='square',vol=.05,delay=0){
+  if(muted||!ac) return;
+  const o=ac.createOscillator(), a=ac.createGain(), t=ac.currentTime+delay;
+  o.type=type;o.frequency.value=freq;
+  a.gain.setValueAtTime(vol,t);a.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(a).connect(ac.destination);o.start(t);o.stop(t+dur);
+}
+
+// ---------- 조작 ----------
+function move(d){
+  if(state!=='play') return;
+  if(p.t<1){queued=d;return;}
+  let c=Math.round(p.c), r=p.r;
+  if(d==='up') r++; else if(d==='down') r--; else if(d==='left') c--; else c++;
+  if(c<0||c>=COLS||r<0||rows[r].y<cam-.01) return;
+  if(d==='left') p.facing=-1; else if(d==='right') p.facing=1;
+  p.fc=p.c;p.fr=p.r;p.c=c;p.r=r;p.t=0;
+  beep(420,.06,'triangle',.07);
+  if(r-2>score){score=r-2;$('score').textContent=score;}
+  extend(r+40);
+}
+function start(){
+  if(state==='play') return;
+  if(state==='dead'&&deadT<.5) return;
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();}catch(e){}
+  reset();state='play';$('over').style.display='none';
+}
+const KEYS={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',KeyW:'up',KeyS:'down',KeyA:'left',KeyD:'right',Space:'up'};
+addEventListener('keydown',e=>{
+  if(e.code==='KeyZ'){e.preventDefault();if(!e.repeat)dash();return;}
+  if(e.code==='Enter'||(e.code==='Space'&&state!=='play')){e.preventDefault();start();return;}
+  if(KEYS[e.code]){e.preventDefault();if(!e.repeat)move(KEYS[e.code]);}
+});
+let sx,sy;
+cv.addEventListener('pointerdown',e=>{sx=e.clientX;sy=e.clientY;cv.setPointerCapture(e.pointerId);});
+cv.addEventListener('pointerup',e=>{
+  if(sx==null)return;
+  const dx=e.clientX-sx, dy=e.clientY-sy; sx=null;
+  if(Math.hypot(dx,dy)<20) move('up');
+  else move(Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up'));
+});
+document.querySelectorAll('#pad button').forEach(b=>b.addEventListener('pointerdown',e=>{e.preventDefault();b.dataset.d==='dash'?dash():move(b.dataset.d);}));
+$('go').addEventListener('click',e=>{e.target.blur();start();});
+$('snd').addEventListener('click',e=>{muted=!muted;e.target.textContent=muted?'🔇':'🔊';e.target.blur();});
+
+// ---------- Z 돌진 ----------
+// 초보자용: 판을 시작할 때의 최고 기록으로 사용 횟수가 정해짐
+const zLimit=record=>record<=5?2:record<=12?1:0;
+function showZ(){
+  const b=document.querySelector('[data-d="dash"]');
+  b.textContent='⚡Z '+zLeft; b.disabled=zLeft<=0;
+  b.setAttribute('aria-label','다음 풀밭까지 돌진, 남은 횟수 '+zLeft);
+}
+function dash(){
+  if(state!=='play') return;
+  if(zLeft<=0) return;
+  if(p.t<1){queued='dash';return;}
+  zLeft--;showZ();
+  let r=p.r+1;
+  extend(p.r+40);
+  while(rows[r].type==='grass') r++; // 앞의 풀밭을 지나
+  while(rows[r].type!=='grass') r++; // 다음 풀밭 찾기
+  p.c=Math.round(p.c);p.fc=p.c;p.fr=p.r;p.r=r;p.t=0;
+  p.dash=(r-p.fr)*.05; // 돌진에 걸리는 시간(초)
+  beep(300,.25,'sawtooth',.1);beep(600,.25,'square',.06,.08);
+  if(r-2>score){score=r-2;$('score').textContent=score;}
+  extend(r+40);
+}
+// 돌진 중에 부딪힌 것은 튕겨 날려 보냄
+function knock(e,x,r,stretch){
+  flying.push({e,x:x*T,y:MID(r),vx:rand(-1,1)*T*9,vy:-T*rand(6,11),a:0,va:rand(-14,14),stretch,life:.7});
+  shake=Math.max(shake,.25);
+  beep(120,.12,'square',.1);
+}
+function smash(x,r){
+  const L=x+.2, R=x+.8;
+  for(const l of lanes){
+    if(l.r!==r) continue;
+    if(l.kind==='train'){
+      if(l.phase==='pass'&&R>l.x&&L<l.x+TRAIN_LEN){knock('🚂',l.x+TRAIN_LEN/2,r,1);l.phase='idle';l.t=rand(2.5,6);}
+    }else{
+      const k=KIND[l.kind];
+      for(let i=0;i<l.list.length;i++){
+        const vx=l.list[i];
+        if(R>vx&&L<vx+k.w){
+          knock(k.e,vx+k.w/2,r,k.w/CAR_W);
+          l.list[i]=l.dir>0?Math.min(-k.w-1,Math.min(...l.list)-k.w-rand(...k.gap))
+                           :Math.max(COLS+1,Math.max(...l.list)+k.w+rand(...k.gap));
+        }
+      }
+    }
+  }
+}
+
+// ---------- 업데이트 ----------
+const TRAIN_LEN=CAR_W;
+function die(){
+  state='dead';deadT=0;shake=.4;
+  beep(160,.3,'sawtooth',.12);beep(90,.45,'sawtooth',.12,.15);
+  const record=score>best;
+  if(record){best=score;}
+  $('best').textContent='최고 '+best;
+  setTimeout(()=>{
+    if(state!=='dead')return;
+    $('title').textContent='💥 쿵!';
+    $('msg').textContent=(record?'🎉 신기록! ':'')+'점수 '+score+' · 최고 '+best;
+    $('go').textContent='다시 하기';
+    $('over').style.display='flex';
+  },550);
+}
+function update(dt){
+  const onScreen=r=>rows[r].y>=cam-1&&rows[r].y<=cam+VIEW;
+  for(const l of lanes){
+    if(rows[l.r].y<cam-3||rows[l.r].y>cam+VIEW+4) continue;
+    if(l.kind==='train'){
+      l.t-=dt;
+      if(l.phase==='idle'){
+        if(l.t<=0){
+          l.phase='pass';l.x=l.dir>0?-TRAIN_LEN:COLS;
+          if(onScreen(l.r)){beep(220,.4,'sawtooth',.09);beep(277,.4,'sawtooth',.09);}
+        }
+      }else{
+        l.x+=l.dir*24*dt;
+        if(onScreen(l.r)) shake=Math.max(shake,.12);
+        if(l.x>COLS||l.x<-TRAIN_LEN){l.phase='idle';l.t=rand(2.5,6);}
+      }
+    }else{
+      const k=KIND[l.kind];
+      for(let i=0;i<l.list.length;i++) l.list[i]+=l.dir*l.speed*dt;
+      for(let i=0;i<l.list.length;i++){
+        if(l.dir>0&&l.list[i]>COLS+3) l.list[i]=Math.min(-k.w-1,Math.min(...l.list)-k.w-rand(...k.gap));
+        else if(l.dir<0&&l.list[i]<-k.w-3) l.list[i]=Math.max(COLS+1,Math.max(...l.list)+k.w+rand(...k.gap));
+      }
+    }
+  }
+  if(state!=='play') return;
+  if(p.t<1){
+    p.t=Math.min(1,p.t+dt/(p.dash||HOP));
+    if(p.dash) smash(p.c,Math.round(p.fr+(p.r-p.fr)*p.t));
+    if(p.t===1){
+      p.dash=0;
+      if(queued){const q=queued;queued=null;q==='dash'?dash():move(q);}
+    }
+  }
+  cam+=(Math.max(cam,rows[p.r].y-3)-cam)*Math.min(1,dt*8);
+  if(p.dash) return; // 돌진 중에는 무적
+  // 충돌 판정
+  const e=p.t, x=p.fc+(p.c-p.fc)*e, r=Math.round(p.fr+(p.r-p.fr)*e);
+  const L=x+.32, R=x+.68;
+  for(const l of lanes){
+    if(l.kind==='train'){
+      if(l.r===r&&l.phase==='pass'&&R>l.x&&L<l.x+TRAIN_LEN) return die();
+    }else{
+      const k=KIND[l.kind];
+      if(r!==l.r) continue;
+      for(const vx of l.list) if(R>vx+.05&&L<vx+k.w-.05) return die();
+    }
+  }
+}
+
+// ---------- 그리기 ----------
+const Y=r=>(VIEW-(rows[r].y+rows[r].h-cam))*T; // 해당 줄의 윗변
+const MID=r=>Y(r)+rows[r].h*T/2;
+function emoji(ch,cx,cy,size,flip,stretch=1){
+  g.save();g.translate(cx,cy);g.scale(flip?-stretch:stretch,1);
+  g.font=size+'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+  g.textAlign='center';g.textBaseline='middle';g.fillStyle='#000';
+  g.fillText(ch,0,size*.06);g.restore();
+}
+function draw(){
+  const W=COLS*T;
+  g.save();
+  g.fillStyle='#555c66';g.fillRect(0,0,W,VIEW*T);
+  if(shake>0) g.translate(rand(-1,1)*shake*T*.3,rand(-1,1)*shake*T*.3);
+  let lo=0; while(lo<rows.length-1&&rows[lo].y+rows[lo].h<cam-1) lo++;
+  let hi=lo; while(hi<rows.length-1&&rows[hi].y<cam+VIEW+1) hi++;
+  for(let r=lo;r<=hi;r++){
+    const row=rows[r], y=Y(r), H=row.h*T;
+    if(row.type==='grass'){
+      g.fillStyle=r%2?'#6cc04a':'#77cc53';g.fillRect(-T,y,W+2*T,H+1);
+      for(const [dx,dy,flower] of row.deco){
+        if(flower) emoji('🌼',dx*T,y+dy*T,T*.3);
+        else{g.fillStyle='#4f9e35';g.fillRect(dx*T,y+dy*T,T*.08,T*.18);g.fillRect(dx*T+T*.12,y+dy*T+T*.05,T*.08,T*.13);}
+      }
+    }else if(row.type==='road'){
+      g.fillStyle='#555c66';g.fillRect(-T,y,W+2*T,H+1);
+      g.fillStyle='#ffffff66';
+      if(rows[r+1]&&rows[r+1].type==='road') for(let x=0;x<W;x+=T*1.2) g.fillRect(x,y,T*.6,2);
+      if(rows[r-1]&&rows[r-1].type==='grass'){g.fillStyle='#ffffffaa';g.fillRect(-T,y+H-2,W+2*T,2);}
+    }else{
+      g.fillStyle='#8b7355';g.fillRect(-T,y,W+2*T,H+1);
+      g.fillStyle='#5b3f28';for(let x=0;x<W;x+=T*.5) g.fillRect(x,y+H*.1,T*.14,H*.8);
+      g.fillStyle='#cfd4da';g.fillRect(-T,y+H*.22,W+2*T,H*.09);g.fillRect(-T,y+H*.69,W+2*T,H*.09);
+    }
+  }
+  // 공룡 (위쪽 줄의 차보다 뒤에 그려지도록 순서 처리)
+  const e=p.t, px=(p.fc+(p.c-p.fc)*e+.5)*T, ground=MID(p.fr)+(MID(p.r)-MID(p.fr))*e;
+  const jump=p.dash?0:Math.sin(Math.PI*e)*T*.3, py=ground-jump;
+  if(state!=='dead'){
+    g.fillStyle='#0004';g.beginPath();g.ellipse(px,ground+T*.24,T*.22,T*.07,0,0,7);g.fill();
+    if(p.dash){
+      emoji('⚡',px,py+T*.5,T*.55);emoji('💨',px,py+T*1.05,T*.5);
+      g.fillStyle='#ffe14d88';g.beginPath();g.arc(px,py,T*.5,0,7);g.fill();
+    }
+    emoji(DINO,px,py,T*SIZE,p.facing===1);
+  }
+  for(const l of lanes){
+    if(l.r<lo-2||l.r>hi) continue;
+    const cy=MID(l.r);
+    if(l.kind==='train'){
+      if(l.phase==='pass') emoji('🚂',(l.x+TRAIN_LEN/2)*T,cy,T*SIZE,l.dir>0);
+    }else{
+      const k=KIND[l.kind], stretch=k.w/CAR_W;
+      for(const vx of l.list){
+        const cx=(vx+k.w/2)*T;
+        if(cx<-k.w*T||cx>W+k.w*T) continue;
+        emoji(k.e,cx,cy,T*SIZE,l.dir>0,stretch);
+      }
+    }
+  }
+  for(const f of flying){
+    g.save();g.translate(f.x,f.y);g.rotate(f.a);emoji(f.e,0,0,T*SIZE,false,f.stretch);g.restore();
+  }
+  if(state==='dead') emoji('💥',px,MID(p.r),T*.9);
+  g.restore();
+}
+
+let last=performance.now();
+function loop(now){
+  const dt=Math.min(.033,Math.max(0,(now-last)/1000));last=now;time+=dt;
+  if(state==='dead')deadT+=dt;
+  shake=Math.max(0,shake-dt*1.2);
+  for(const f of flying){f.x+=f.vx*dt;f.y+=f.vy*dt;f.vy+=T*25*dt;f.a+=f.va*dt;f.life-=dt;}
+  flying=flying.filter(f=>f.life>0);
+  update(dt);draw();
+  requestAnimationFrame(loop);
+}
+resize();reset();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
