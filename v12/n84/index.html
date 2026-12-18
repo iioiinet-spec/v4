@@ -1,0 +1,1392 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>로블록스 스타일 3D 더미 & 몬스터 RPG</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+    background: #87ceeb;
+  }
+  #game-container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+
+  /* Top HUD */
+  .top-hud {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    pointer-events: none;
+    z-index: 10;
+    flex-wrap: wrap;
+  }
+  .stats-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    pointer-events: auto;
+  }
+  .hud-card {
+    background: rgba(15, 23, 42, 0.82);
+    color: #fff;
+    border: 2px solid #0f172a;
+    border-radius: 12px;
+    padding: 6px 12px;
+    font-size: 13px;
+    font-weight: 700;
+    box-shadow: 0 4px 0 rgba(15, 23, 42, 0.65);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .hp-box {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 155px;
+  }
+  .hp-bar-bg {
+    width: 140px;
+    height: 12px;
+    background: #334155;
+    border-radius: 999px;
+    overflow: hidden;
+    border: 1px solid #0f172a;
+  }
+  .hp-bar-fill {
+    height: 100%;
+    width: 100%;
+    background: linear-gradient(90deg, #ef4444, #22c55e);
+    transition: width 0.12s ease;
+  }
+  .stat-val {
+    color: #fde047;
+  }
+  .stat-dmg { color: #f87171; }
+  .stat-hp { color: #4ade80; }
+
+  .top-actions {
+    display: flex;
+    gap: 8px;
+    pointer-events: auto;
+  }
+  .btn {
+    border: 2px solid #0f172a;
+    border-radius: 12px;
+    padding: 8px 14px;
+    font-size: 14px;
+    font-weight: 800;
+    color: #fff;
+    cursor: pointer;
+    box-shadow: 0 4px 0 #0f172a;
+    transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.1s ease;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .btn:active {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 #0f172a;
+  }
+  .btn-upgrade { background: linear-gradient(180deg, #38bdf8, #0284c7); }
+  .btn-inv { background: linear-gradient(180deg, #a855f7, #7e22ce); }
+  .btn-attack {
+    background: linear-gradient(180deg, #fb923c, #dc2626);
+    padding: 12px 28px;
+    font-size: 18px;
+    border-radius: 16px;
+  }
+
+  /* Bottom Bar */
+  .bottom-hud {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    z-index: 10;
+    pointer-events: none;
+  }
+  .bottom-hud button {
+    pointer-events: auto;
+  }
+  .weapon-badge {
+    background: rgba(15, 23, 42, 0.8);
+    color: #fde047;
+    border: 1px solid #facc15;
+    border-radius: 999px;
+    padding: 3px 12px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .hint-text {
+    background: rgba(15, 23, 42, 0.65);
+    color: #f1f5f9;
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  /* Zone Badge */
+  .zone-badge {
+    position: fixed;
+    top: 72px;
+    left: 12px;
+    background: rgba(22, 163, 74, 0.88);
+    color: #fff;
+    border: 2px solid #0f172a;
+    border-radius: 10px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 800;
+    z-index: 9;
+    pointer-events: none;
+  }
+  .zone-badge.arena {
+    background: rgba(220, 38, 38, 0.88);
+  }
+
+  /* Floating Damage & HP Bars */
+  #world-ui-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 5;
+  }
+  .entity-hp {
+    position: absolute;
+    transform: translate(-50%, -100%);
+    width: 84px;
+    text-align: center;
+  }
+  .entity-name {
+    font-size: 10px;
+    font-weight: 800;
+    color: #fff;
+    text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;
+    margin-bottom: 2px;
+  }
+  .entity-bar-bg {
+    width: 100%;
+    height: 8px;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid #000;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .entity-bar-fill {
+    height: 100%;
+    width: 100%;
+    background: #22c55e;
+  }
+  .entity-bar-fill.monster {
+    background: #ef4444;
+  }
+
+  @keyframes floatUp {
+    0% { opacity: 1; transform: translate(-50%, 0) scale(0.8); }
+    20% { transform: translate(-50%, -18px) scale(1.2); }
+    100% { opacity: 0; transform: translate(-50%, -68px) scale(0.95); }
+  }
+  .dmg-popup {
+    position: absolute;
+    font-weight: 900;
+    white-space: nowrap;
+    text-shadow: -1.5px -1.5px 0 #000, 1.5px -1.5px 0 #000, -1.5px 1.5px 0 #000, 1.5px 1.5px 0 #000;
+    animation: floatUp 0.85s ease-out forwards;
+  }
+
+  /* Toast */
+  #toast {
+    position: fixed;
+    top: 76px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.92);
+    color: #fff;
+    border: 2px solid #facc15;
+    border-radius: 12px;
+    padding: 8px 16px;
+    font-size: 14px;
+    font-weight: 700;
+    z-index: 40;
+    display: none;
+    pointer-events: none;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+  }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 30;
+    padding: 16px;
+  }
+  .modal-backdrop.open {
+    display: flex;
+  }
+  .modal {
+    background: #f8fafc;
+    border: 3px solid #0f172a;
+    border-radius: 16px;
+    width: 100%;
+    max-width: 440px;
+    max-height: 82vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 8px 0 #0f172a;
+  }
+  .modal-header {
+    background: #7e22ce;
+    color: #fff;
+    padding: 12px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 3px solid #0f172a;
+  }
+  .modal-header h2 {
+    margin: 0;
+    font-size: 18px;
+  }
+  .modal-close {
+    background: #ef4444;
+    color: #fff;
+    border: 2px solid #0f172a;
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-weight: 900;
+    cursor: pointer;
+  }
+  .modal-body {
+    padding: 14px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .inv-summary {
+    background: #e2e8f0;
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: #1e293b;
+    font-weight: 700;
+  }
+  .inv-item {
+    background: #fff;
+    border: 2px solid #cbd5e1;
+    border-radius: 12px;
+    padding: 10px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .inv-item.equipped {
+    border-color: #22c55e;
+    background: #f0fdf4;
+  }
+  .inv-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .inv-name {
+    font-size: 14px;
+    font-weight: 800;
+    color: #0f172a;
+  }
+  .inv-desc {
+    font-size: 12px;
+    color: #475569;
+  }
+  .inv-btn {
+    border: 2px solid #0f172a;
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 800;
+    color: #fff;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .inv-btn.equip { background: #0ea5e9; }
+  .inv-btn.unequip { background: #64748b; }
+  .inv-btn.sell { background: #f59e0b; }
+  .inv-empty {
+    text-align: center;
+    color: #64748b;
+    padding: 24px 0;
+    font-size: 14px;
+  }
+
+  /* Responsive mobile tweaks */
+  @media (max-width: 640px) {
+    .hud-card { padding: 5px 9px; font-size: 12px; }
+    .hp-box { min-width: 120px; }
+    .hp-bar-bg { width: 100px; }
+    .btn { padding: 7px 10px; font-size: 12px; }
+    .btn-attack { padding: 10px 24px; font-size: 16px; }
+    .hint-text { font-size: 10px; }
+  }
+</style>
+</head>
+<body>
+<div id="game-container">
+  <div id="canvas-wrap" style="width:100%;height:100%;"></div>
+  <div id="world-ui-layer"></div>
+
+  <!-- Top HUD -->
+  <div class="top-hud">
+    <div class="stats-group">
+      <div class="hud-card hp-box">
+        <div style="font-size:11px;">❤️ HP: <span id="ui-hp-text">100 / 100</span></div>
+        <div class="hp-bar-bg"><div id="ui-hp-fill" class="hp-bar-fill"></div></div>
+      </div>
+      <div class="hud-card">⚔️ 공격력: <span id="ui-dmg" class="stat-dmg">10</span></div>
+      <div class="hud-card">🛡️ 최대체력: <span id="ui-maxhp" class="stat-hp">100</span></div>
+      <div class="hud-card">🪙 코인: <span id="ui-coins" class="stat-val">0</span></div>
+    </div>
+    <div class="top-actions">
+      <button id="btn-upgrade" class="btn btn-upgrade">검 강화 (<span id="ui-upg-cost">50</span>)</button>
+      <button id="btn-inv" class="btn btn-inv">인벤토리 (<span id="ui-inv-count">0</span>)</button>
+    </div>
+  </div>
+
+  <div id="zone-badge" class="zone-badge">안전 구역 (훈련장)</div>
+  <div id="toast"></div>
+
+  <!-- Bottom HUD -->
+  <div class="bottom-hud">
+    <div id="ui-weapon-badge" class="weapon-badge">나무 검 Lv.1 (배수 x1)</div>
+    <button id="btn-attack" class="btn btn-attack">⚔️ 공격하기</button>
+    <div class="hint-text">이동: WASD / 방향키 · 공격: 좌클릭 / Space · 시점: 우클릭 드래그</div>
+  </div>
+
+  <!-- Inventory Modal -->
+  <div id="inv-modal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>🎒 인벤토리</h2>
+        <button id="btn-inv-close" class="modal-close">X</button>
+      </div>
+      <div class="modal-body">
+        <div id="inv-equip-summary" class="inv-summary">장착 보너스: 공격력 +0 / 최대체력 +0</div>
+        <div id="inv-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // =========================================================
+  // 1. Game Data & State
+  // =========================================================
+  const SWORD_TIERS = [
+    { name: "나무 검",     mult: 1,   cost: 0,     color: 0x8b5a2b, emissive: 0x000000, len: 2.1 },
+    { name: "돌 검",       mult: 2,   cost: 50,    color: 0x94a3b8, emissive: 0x000000, len: 2.3 },
+    { name: "철 검",       mult: 4,   cost: 180,   color: 0xe2e8f0, emissive: 0x1e293b, len: 2.5 },
+    { name: "황금 검",     mult: 8,   cost: 500,   color: 0xfacc15, emissive: 0x713f12, len: 2.7 },
+    { name: "다이아 검",   mult: 16,  cost: 1400,  color: 0x38bdf8, emissive: 0x0284c7, len: 3.0 },
+    { name: "전설의 검",   mult: 32,  cost: 4000,  color: 0xe879f9, emissive: 0xa21caf, len: 3.3 }
+  ];
+
+  const ITEM_DEFS = {
+    potion: { name: "체력 포션",  type: "consumable", icon: "🧪", color: 0xf43f5e, desc: "즉시 HP +45% 회복" },
+    gem:    { name: "마력 보석",  type: "gem",        icon: "💎", color: 0x38bdf8, sell: 35, desc: "판매 시 35 코인" },
+    ring:   { name: "힘의 반지",  type: "ring",       icon: "💍", color: 0xfacc15, dmgBonus: 12, hpBonus: 0,  desc: "장착 시 공격력 +12" },
+    amulet: { name: "수호 목걸이", type: "amulet",     icon: "📿", color: 0xc084fc, dmgBonus: 8,  hpBonus: 60, desc: "장착 시 공격력 +8, 최대HP +60" },
+    shield: { name: "철제 방패",  type: "shield",     icon: "🛡️", color: 0x4ade80, dmgBonus: 0,  hpBonus: 120, desc: "장착 시 최대HP +120" }
+  };
+
+  const state = {
+    baseDmg: 10,
+    baseMaxHp: 100,
+    hp: 100,
+    coins: 0,
+    swordTier: 0,
+    inventory: [],
+    equipped: { ring: null, amulet: null, shield: null },
+    nextItemUid: 1,
+    attackCooldown: 0,
+    swingTime: 0,
+    walkCycle: 0,
+    playerHitFlash: 0
+  };
+
+  function getEquipBonuses() {
+    let dmg = 0;
+    let hp = 0;
+    ["ring", "amulet", "shield"].forEach(slot => {
+      const uid = state.equipped[slot];
+      if (!uid) return;
+      const item = state.inventory.find(i => i.uid === uid);
+      if (item) {
+        dmg += item.dmgBonus || 0;
+        hp += item.hpBonus || 0;
+      }
+    });
+    return { dmg, hp };
+  }
+
+  function getMaxHp() {
+    return state.baseMaxHp + getEquipBonuses().hp;
+  }
+
+  function getTotalDmg() {
+    const sword = SWORD_TIERS[state.swordTier];
+    return Math.floor((state.baseDmg + getEquipBonuses().dmg) * sword.mult);
+  }
+
+  function fmt(n) {
+    if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
+    if (n >= 1000) return (n / 1000).toFixed(1) + "K";
+    return Math.floor(n).toString();
+  }
+
+  // Arena bounds: Right/North red-bordered area
+  const ARENA = { minX: 4, maxX: 30, minZ: -30, maxZ: -4 };
+
+  function isInsideArena(x, z) {
+    return x >= ARENA.minX && x <= ARENA.maxX && z >= ARENA.minZ && z <= ARENA.maxZ;
+  }
+
+  // =========================================================
+  // 2. Three.js Scene Setup
+  // =========================================================
+  const wrap = document.getElementById("canvas-wrap");
+  const worldUILayer = document.getElementById("world-ui-layer");
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87ceeb);
+  scene.fog = new THREE.Fog(0x87ceeb, 45, 115);
+
+  const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 220);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  wrap.appendChild(renderer.domElement);
+
+  // Lights
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+  scene.add(ambientLight);
+
+  const sunLight = new THREE.DirectionalLight(0xffffff, 0.85);
+  sunLight.position.set(22, 38, 18);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.width = 1024;
+  sunLight.shadow.mapSize.height = 1024;
+  sunLight.shadow.camera.near = 5;
+  sunLight.shadow.camera.far = 110;
+  sunLight.shadow.camera.left = -38;
+  sunLight.shadow.camera.right = 38;
+  sunLight.shadow.camera.top = 38;
+  sunLight.shadow.camera.bottom = -38;
+  scene.add(sunLight);
+
+  // Bright Green Roblox Stud/Grid Baseplate Texture
+  function createStudTexture() {
+    const c = document.createElement("canvas");
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext("2d");
+
+    ctx.fillStyle = "#4caf50";
+    ctx.fillRect(0, 0, 128, 128);
+
+    ctx.strokeStyle = "#3e8e41";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 124, 124);
+
+    // Stud shadow
+    ctx.fillStyle = "#388e3c";
+    ctx.beginPath();
+    ctx.arc(64, 67, 26, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Stud top
+    ctx.fillStyle = "#66bb6a";
+    ctx.beginPath();
+    ctx.arc(64, 62, 26, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Stud highlight arc
+    ctx.strokeStyle = "#81c784";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(64, 62, 19, -Math.PI * 0.8, -Math.PI * 0.2);
+    ctx.stroke();
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(34, 34);
+    return tex;
+  }
+
+  const baseplate = new THREE.Mesh(
+    new THREE.BoxGeometry(68, 2, 68),
+    new THREE.MeshStandardMaterial({ map: createStudTexture(), roughness: 0.78 })
+  );
+  baseplate.position.y = -1;
+  baseplate.receiveShadow = true;
+  scene.add(baseplate);
+
+  // Red-bordered Combat Arena floor & border walls
+  const arenaW = ARENA.maxX - ARENA.minX;
+  const arenaD = ARENA.maxZ - ARENA.minZ;
+  const arenaCenterX = (ARENA.minX + ARENA.maxX) / 2;
+  const arenaCenterZ = (ARENA.minZ + ARENA.maxZ) / 2;
+
+  const arenaFloor = new THREE.Mesh(
+    new THREE.BoxGeometry(arenaW, 0.12, arenaD),
+    new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.9 })
+  );
+  arenaFloor.position.set(arenaCenterX, 0.04, arenaCenterZ);
+  arenaFloor.receiveShadow = true;
+  scene.add(arenaFloor);
+
+  const borderMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 });
+  function addBorderStrip(x, z, w, d) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.45, d), borderMat);
+    m.position.set(x, 0.225, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    scene.add(m);
+  }
+  addBorderStrip(arenaCenterX, ARENA.minZ, arenaW + 0.6, 0.6);
+  addBorderStrip(arenaCenterX, ARENA.maxZ, arenaW + 0.6, 0.6);
+  addBorderStrip(ARENA.minX, arenaCenterZ, 0.6, arenaD + 0.6);
+  addBorderStrip(ARENA.maxX, arenaCenterZ, 0.6, arenaD + 0.6);
+
+  // Decorative blocky trees outside play area
+  function addTree(x, z) {
+    const g = new THREE.Group();
+    const trunk = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 4, 1.1),
+      new THREE.MeshStandardMaterial({ color: 0x6d4c41 })
+    );
+    trunk.position.y = 2;
+    trunk.castShadow = true;
+    g.add(trunk);
+
+    const leaves = new THREE.Mesh(
+      new THREE.BoxGeometry(3.8, 2.4, 3.8),
+      new THREE.MeshStandardMaterial({ color: 0x2e7d32 })
+    );
+    leaves.position.y = 4.9;
+    leaves.castShadow = true;
+    g.add(leaves);
+
+    g.position.set(x, 0, z);
+    scene.add(g);
+  }
+  [[-26, -24], [-28, 0], [-25, 24], [-8, 28], [16, 26], [31, 14]].forEach(p => addTree(p[0], p[1]));
+
+  // =========================================================
+  // 3. Player R6 Blocky Avatar
+  // =========================================================
+  function createFaceTexture() {
+    const c = document.createElement("canvas");
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#facc15";
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = "#111827";
+    ctx.fillRect(36, 40, 14, 22);
+    ctx.fillRect(78, 40, 14, 22);
+    ctx.strokeStyle = "#111827";
+    ctx.lineWidth = 7;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(64, 68, 22, 0.25 * Math.PI, 0.75 * Math.PI);
+    ctx.stroke();
+    return new THREE.CanvasTexture(c);
+  }
+
+  const player = new THREE.Group();
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.6 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.65 });
+
+  const pTorso = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 1), shirtMat);
+  pTorso.position.y = 3;
+  pTorso.castShadow = true;
+  player.add(pTorso);
+
+  const pHead = new THREE.Mesh(
+    new THREE.BoxGeometry(1.25, 1.25, 1.25),
+    [skinMat, skinMat, skinMat, skinMat, new THREE.MeshStandardMaterial({ map: createFaceTexture() }), skinMat]
+  );
+  pHead.position.y = 4.65;
+  pHead.castShadow = true;
+  player.add(pHead);
+
+  const leftArmPivot = new THREE.Group();
+  leftArmPivot.position.set(-1.5, 3.9, 0);
+  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2, 0.95), skinMat);
+  leftArm.position.y = -0.9;
+  leftArm.castShadow = true;
+  leftArmPivot.add(leftArm);
+  player.add(leftArmPivot);
+
+  const rightArmPivot = new THREE.Group();
+  rightArmPivot.position.set(1.5, 3.9, 0);
+  const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2, 0.95), skinMat);
+  rightArm.position.y = -0.9;
+  rightArm.castShadow = true;
+  rightArmPivot.add(rightArm);
+  player.add(rightArmPivot);
+
+  const swordGroup = new THREE.Group();
+  swordGroup.position.set(0, -1.7, 0.35);
+  swordGroup.rotation.x = Math.PI / 2;
+  rightArmPivot.add(swordGroup);
+
+  function rebuildSword() {
+    while (swordGroup.children.length > 0) swordGroup.remove(swordGroup.children[0]);
+    const t = SWORD_TIERS[state.swordTier];
+    const handle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.85, 0.22),
+      new THREE.MeshStandardMaterial({ color: 0x3b2f2f })
+    );
+    handle.position.y = 0.1;
+    swordGroup.add(handle);
+
+    const guard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.85, 0.2, 0.32),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b })
+    );
+    guard.position.y = 0.55;
+    swordGroup.add(guard);
+
+    const blade = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, t.len, 0.14),
+      new THREE.MeshStandardMaterial({
+        color: t.color,
+        emissive: t.emissive,
+        emissiveIntensity: t.emissive ? 0.5 : 0,
+        metalness: 0.4,
+        roughness: 0.25
+      })
+    );
+    blade.position.y = 0.55 + t.len / 2;
+    blade.castShadow = true;
+    swordGroup.add(blade);
+  }
+  rebuildSword();
+
+  const leftLegPivot = new THREE.Group();
+  leftLegPivot.position.set(-0.5, 2, 0);
+  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2, 0.95), pantsMat);
+  leftLeg.position.y = -1;
+  leftLeg.castShadow = true;
+  leftLegPivot.add(leftLeg);
+  player.add(leftLegPivot);
+
+  const rightLegPivot = new THREE.Group();
+  rightLegPivot.position.set(0.5, 2, 0);
+  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2, 0.95), pantsMat);
+  rightLeg.position.y = -1;
+  rightLeg.castShadow = true;
+  rightLegPivot.add(rightLeg);
+  player.add(rightLegPivot);
+
+  player.position.set(-6, 0, 6);
+  scene.add(player);
+
+  // =========================================================
+  // 4. Floating HP Bar & Damage Popup Helpers
+  // =========================================================
+  function createEntityHpEl(label, isMonster) {
+    const el = document.createElement("div");
+    el.className = "entity-hp";
+    el.innerHTML =
+      '<div class="entity-name">' + label + "</div>" +
+      '<div class="entity-bar-bg"><div class="entity-bar-fill ' + (isMonster ? "monster" : "") + '"></div></div>';
+    worldUILayer.appendChild(el);
+    return {
+      el: el,
+      fill: el.querySelector(".entity-bar-fill")
+    };
+  }
+
+  function updateEntityHpPos(hpObj, worldPos, pct) {
+    hpObj.fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
+    const proj = worldPos.clone().project(camera);
+    if (proj.z < 1) {
+      hpObj.el.style.display = "block";
+      hpObj.el.style.left = ((proj.x * 0.5 + 0.5) * window.innerWidth) + "px";
+      hpObj.el.style.top = ((-proj.y * 0.5 + 0.5) * window.innerHeight) + "px";
+    } else {
+      hpObj.el.style.display = "none";
+    }
+  }
+
+  function spawnPopup(worldPos, text, color, size) {
+    const proj = worldPos.clone().project(camera);
+    if (proj.z >= 1) return;
+    const x = (proj.x * 0.5 + 0.5) * window.innerWidth + (Math.random() - 0.5) * 34;
+    const y = (-proj.y * 0.5 + 0.5) * window.innerHeight + (Math.random() - 0.5) * 16;
+
+    const el = document.createElement("div");
+    el.className = "dmg-popup";
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+    el.style.color = color || "#fde047";
+    el.style.fontSize = (size || 20) + "px";
+    el.textContent = text;
+    worldUILayer.appendChild(el);
+    setTimeout(function () { el.remove(); }, 850);
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.style.display = "block";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.style.display = "none"; }, 1800);
+  }
+
+  // =========================================================
+  // 5. Training Dummies (Safe Zone)
+  // =========================================================
+  const DUMMY_CONFIGS = [
+    { name: "훈련 더미", x: -8,  z: -2, maxHp: 60,   gainDmg: 2, gainHp: 5,  coins: 6,  color: 0xeab308, scale: 1.0 },
+    { name: "나무 더미", x: -15, z: 3,  maxHp: 200,  gainDmg: 4, gainHp: 10, coins: 16, color: 0x22c55e, scale: 1.1 },
+    { name: "강철 더미", x: -4,  z: -9, maxHp: 600,  gainDmg: 8, gainHp: 18, coins: 40, color: 0x3b82f6, scale: 1.25 }
+  ];
+
+  const dummies = DUMMY_CONFIGS.map(function (cfg) {
+    const s = cfg.scale;
+    const g = new THREE.Group();
+    const ped = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.4 * s, 1.6 * s, 0.3, 12),
+      new THREE.MeshStandardMaterial({ color: 0x334155 })
+    );
+    ped.position.y = 0.15;
+    g.add(ped);
+
+    const pivot = new THREE.Group();
+    pivot.position.y = 0.3;
+    g.add(pivot);
+
+    const torsoMat = new THREE.MeshStandardMaterial({ color: cfg.color, roughness: 0.6 });
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(1.8 * s, 1.9 * s, 1 * s), torsoMat);
+    torso.position.y = 2.4 * s;
+    torso.castShadow = true;
+    pivot.add(torso);
+
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(1.15 * s, 1.15 * s, 1.15 * s),
+      new THREE.MeshStandardMaterial({ color: 0xfde68a })
+    );
+    head.position.y = 4.0 * s;
+    head.castShadow = true;
+    pivot.add(head);
+
+    const armMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1 });
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.8 * s, 1.7 * s, 0.8 * s), armMat);
+    armL.position.set(-1.35 * s, 2.5 * s, 0);
+    armL.rotation.z = 0.25;
+    pivot.add(armL);
+
+    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.8 * s, 1.7 * s, 0.8 * s), armMat);
+    armR.position.set(1.35 * s, 2.5 * s, 0);
+    armR.rotation.z = -0.25;
+    pivot.add(armR);
+
+    const post = new THREE.Mesh(
+      new THREE.BoxGeometry(0.7 * s, 1.5 * s, 0.7 * s),
+      new THREE.MeshStandardMaterial({ color: 0x78716c })
+    );
+    post.position.y = 0.75 * s;
+    pivot.add(post);
+
+    g.position.set(cfg.x, 0, cfg.z);
+    scene.add(g);
+
+    return {
+      cfg: cfg,
+      group: g,
+      pivot: pivot,
+      torsoMat: torsoMat,
+      origColor: cfg.color,
+      hp: cfg.maxHp,
+      maxHp: cfg.maxHp,
+      wobble: 0,
+      flash: 0,
+      hpUI: createEntityHpEl(cfg.name, false)
+    };
+  });
+
+  // =========================================================
+  // 6. Monsters (Slime, Goblin, Golem in Red Arena)
+  // =========================================================
+  const MONSTER_TYPES = [
+    { key: "slime",  name: "슬라임", maxHp: 90,   atk: 8,  speed: 4.5, coins: 35,  color: 0x4ade80, size: 1.5, x: 11, z: -11 },
+    { key: "slime",  name: "슬라임", maxHp: 90,   atk: 8,  speed: 4.5, coins: 35,  color: 0x4ade80, size: 1.5, x: 22, z: -10 },
+    { key: "goblin", name: "고블린", maxHp: 220,  atk: 16, speed: 6.2, coins: 75,  color: 0x84cc16, size: 1.3, x: 14, z: -22 },
+    { key: "golem",  name: "골렘",   maxHp: 550,  atk: 28, speed: 3.4, coins: 180, color: 0x94a3b8, size: 2.2, x: 24, z: -22 }
+  ];
+
+  const monsters = MONSTER_TYPES.map(function (t) {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: t.color, roughness: 0.55 });
+    let bodyH = t.size;
+
+    if (t.key === "slime") {
+      const cube = new THREE.Mesh(new THREE.BoxGeometry(t.size, t.size * 0.85, t.size), mat);
+      cube.position.y = t.size * 0.425;
+      cube.castShadow = true;
+      g.add(cube);
+      bodyH = t.size * 0.85;
+    } else if (t.key === "goblin") {
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.5, 0.9), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+      torso.position.y = 1.6;
+      torso.castShadow = true;
+      g.add(torso);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.1), mat);
+      head.position.y = 2.9;
+      head.castShadow = true;
+      g.add(head);
+      bodyH = 3.5;
+    } else {
+      // Golem
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.8, 1.6), mat);
+      torso.position.y = 2.4;
+      torso.castShadow = true;
+      g.add(torso);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.2, 1.2), mat);
+      head.position.y = 4.3;
+      head.castShadow = true;
+      g.add(head);
+      bodyH = 5.0;
+    }
+
+    g.position.set(t.x, 0, t.z);
+    scene.add(g);
+
+    return {
+      type: t,
+      group: g,
+      mat: mat,
+      origColor: t.color,
+      bodyH: bodyH,
+      hp: t.maxHp,
+      maxHp: t.maxHp,
+      dead: false,
+      respawnTimer: 0,
+      atkCooldown: 0,
+      flash: 0,
+      wanderDir: new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5).normalize(),
+      wanderTimer: 2,
+      hpUI: createEntityHpEl(t.name, true)
+    };
+  });
+
+  // =========================================================
+  // 7. Loot Orbs (Auto-pickup glowing 3D drops)
+  // =========================================================
+  const lootOrbs = [];
+
+  function spawnLootOrb(pos) {
+    const roll = Math.random();
+    let key = "gem";
+    if (roll < 0.28) key = "potion";
+    else if (roll < 0.56) key = "gem";
+    else if (roll < 0.72) key = "ring";
+    else if (roll < 0.87) key = "amulet";
+    else key = "shield";
+
+    const def = ITEM_DEFS[key];
+    const mesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.6, 0),
+      new THREE.MeshStandardMaterial({
+        color: def.color,
+        emissive: def.color,
+        emissiveIntensity: 0.6,
+        roughness: 0.2
+      })
+    );
+    mesh.position.set(pos.x + (Math.random() - 0.5) * 1.5, 1.1, pos.z + (Math.random() - 0.5) * 1.5);
+    scene.add(mesh);
+
+    lootOrbs.push({ key: key, def: def, mesh: mesh, life: 30, bobOffset: Math.random() * Math.PI * 2 });
+  }
+
+  function pickupLoot(orb) {
+    const key = orb.key;
+    const def = orb.def;
+    if (key === "potion") {
+      const heal = Math.floor(getMaxHp() * 0.45);
+      state.hp = Math.min(getMaxHp(), state.hp + heal);
+      spawnPopup(player.position.clone().add(new THREE.Vector3(0, 5.2, 0)), "+" + heal + " HP", "#4ade80", 20);
+      showToast("🧪 체력 포션 획득! HP +" + heal);
+    } else {
+      state.inventory.push({
+        uid: state.nextItemUid++,
+        key: key,
+        name: def.name,
+        type: def.type,
+        icon: def.icon,
+        desc: def.desc,
+        sell: def.sell || 0,
+        dmgBonus: def.dmgBonus || 0,
+        hpBonus: def.hpBonus || 0
+      });
+      showToast(def.icon + " " + def.name + " 획득!");
+    }
+    updateHUD();
+  }
+
+  // =========================================================
+  // 8. Combat & Attack Action
+  // =========================================================
+  function performAttack() {
+    if (state.attackCooldown > 0) return;
+    state.attackCooldown = 0.28;
+    state.swingTime = 0.22;
+
+    const range = 5.4;
+    const dmg = getTotalDmg();
+
+    // Hit Dummies
+    dummies.forEach(function (d) {
+      if (player.position.distanceTo(d.group.position) <= range + d.cfg.scale) {
+        d.hp -= dmg;
+        d.wobble = 0.25;
+        d.flash = 0.12;
+        state.baseDmg += d.cfg.gainDmg;
+        state.baseMaxHp += d.cfg.gainHp;
+        state.hp = Math.min(getMaxHp(), state.hp + d.cfg.gainHp);
+        state.coins += d.cfg.coins;
+
+        const top = d.group.position.clone().add(new THREE.Vector3(0, 4.6 * d.cfg.scale, 0));
+        spawnPopup(top, "-" + fmt(dmg), "#ff4d4d", 22);
+        spawnPopup(top.clone().add(new THREE.Vector3(0, 0.7, 0)), "+" + d.cfg.gainDmg + " DMG  +" + d.cfg.gainHp + " HP", "#facc15", 13);
+
+        if (d.hp <= 0) {
+          d.hp = d.maxHp;
+          state.coins += d.cfg.coins * 3;
+          spawnPopup(top.clone().add(new THREE.Vector3(0, 1.3, 0)), "+" + (d.cfg.coins * 3) + " 코인", "#fde047", 18);
+        }
+      }
+    });
+
+    // Hit Monsters
+    monsters.forEach(function (m) {
+      if (m.dead) return;
+      if (player.position.distanceTo(m.group.position) <= range + m.type.size * 0.6) {
+        m.hp -= dmg;
+        m.flash = 0.12;
+        const top = m.group.position.clone().add(new THREE.Vector3(0, m.bodyH + 0.8, 0));
+        spawnPopup(top, "-" + fmt(dmg), "#ff5555", 24);
+
+        if (m.hp <= 0) {
+          m.dead = true;
+          m.group.visible = false;
+          m.hpUI.el.style.display = "none";
+          m.respawnTimer = 6;
+          state.coins += m.type.coins;
+          spawnPopup(top.clone().add(new THREE.Vector3(0, 0.8, 0)), "+" + m.type.coins + " 코인!", "#fde047", 20);
+          spawnLootOrb(m.group.position);
+          if (Math.random() < 0.4) spawnLootOrb(m.group.position);
+          showToast(m.type.name + " 처치! +" + m.type.coins + " 코인");
+        }
+      }
+    });
+
+    updateHUD();
+  }
+
+  // =========================================================
+  // 9. UI & Inventory Rendering
+  // =========================================================
+  function updateHUD() {
+    const maxHp = getMaxHp();
+    state.hp = Math.min(state.hp, maxHp);
+    document.getElementById("ui-hp-text").textContent = fmt(state.hp) + " / " + fmt(maxHp);
+    document.getElementById("ui-hp-fill").style.width = Math.max(0, (state.hp / maxHp) * 100) + "%";
+    document.getElementById("ui-dmg").textContent = fmt(getTotalDmg());
+    document.getElementById("ui-maxhp").textContent = fmt(maxHp);
+    document.getElementById("ui-coins").textContent = fmt(state.coins);
+    document.getElementById("ui-inv-count").textContent = state.inventory.length;
+
+    const curSword = SWORD_TIERS[state.swordTier];
+    document.getElementById("ui-weapon-badge").textContent = curSword.name + " Lv." + (state.swordTier + 1) + " (배수 x" + curSword.mult + ")";
+
+    const upgBtn = document.getElementById("btn-upgrade");
+    if (state.swordTier >= SWORD_TIERS.length - 1) {
+      upgBtn.textContent = "검 강화 (최대)";
+    } else {
+      const next = SWORD_TIERS[state.swordTier + 1];
+      upgBtn.innerHTML = '검 강화 (<span id="ui-upg-cost">' + fmt(next.cost) + "</span>)";
+    }
+  }
+
+  function renderInventory() {
+    const bonus = getEquipBonuses();
+    document.getElementById("inv-equip-summary").textContent =
+      "장착 보너스: 공격력 +" + bonus.dmg + " / 최대체력 +" + bonus.hp;
+
+    const list = document.getElementById("inv-list");
+    list.innerHTML = "";
+    if (state.inventory.length === 0) {
+      list.innerHTML = '<div class="inv-empty">아직 획득한 아이템이 없습니다.<br>빨간 사냥터에서 몬스터를 잡아보세요!</div>';
+      return;
+    }
+
+    state.inventory.forEach(function (item) {
+      const isEq = item.type !== "gem" && state.equipped[item.type] === item.uid;
+      const row = document.createElement("div");
+      row.className = "inv-item" + (isEq ? " equipped" : "");
+
+      const info = document.createElement("div");
+      info.className = "inv-info";
+      info.innerHTML =
+        '<div class="inv-name">' + item.icon + " " + item.name + (isEq ? " (장착중)" : "") + "</div>" +
+        '<div class="inv-desc">' + item.desc + "</div>";
+      row.appendChild(info);
+
+      const btn = document.createElement("button");
+      if (item.type === "gem") {
+        btn.className = "inv-btn sell";
+        btn.textContent = "판매 (+" + item.sell + ")";
+        btn.onclick = function () {
+          state.coins += item.sell;
+          state.inventory = state.inventory.filter(function (i) { return i.uid !== item.uid; });
+          showToast("보석 판매! +" + item.sell + " 코인");
+          updateHUD();
+          renderInventory();
+        };
+      } else if (isEq) {
+        btn.className = "inv-btn unequip";
+        btn.textContent = "해제";
+        btn.onclick = function () {
+          state.equipped[item.type] = null;
+          updateHUD();
+          renderInventory();
+        };
+      } else {
+        btn.className = "inv-btn equip";
+        btn.textContent = "장착";
+        btn.onclick = function () {
+          state.equipped[item.type] = item.uid;
+          showToast(item.name + " 장착 완료!");
+          updateHUD();
+          renderInventory();
+        };
+      }
+      row.appendChild(btn);
+      list.appendChild(row);
+    });
+  }
+
+  // Button bindings
+  document.getElementById("btn-attack").addEventListener("click", performAttack);
+
+  document.getElementById("btn-upgrade").addEventListener("click", function () {
+    if (state.swordTier >= SWORD_TIERS.length - 1) {
+      showToast("이미 최고 등급 검입니다!");
+      return;
+    }
+    const next = SWORD_TIERS[state.swordTier + 1];
+    if (state.coins < next.cost) {
+      showToast("코인이 부족합니다! (" + fmt(next.cost) + " 필요)");
+      return;
+    }
+    state.coins -= next.cost;
+    state.swordTier += 1;
+    rebuildSword();
+    updateHUD();
+    showToast("강화 성공! " + next.name + " 획득! (x" + next.mult + ")");
+  });
+
+  document.getElementById("btn-inv").addEventListener("click", function () {
+    renderInventory();
+    document.getElementById("inv-modal").classList.add("open");
+  });
+  document.getElementById("btn-inv-close").addEventListener("click", function () {
+    document.getElementById("inv-modal").classList.remove("open");
+  });
+
+  // =========================================================
+  // 10. Input Handling (WASD/Arrows, Space, Click, Right-drag yaw)
+  // =========================================================
+  const keys = {};
+  let camYaw = 0;
+  let isRightDrag = false;
+  let lastMouseX = 0;
+
+  window.addEventListener("keydown", function (e) {
+    keys[e.code] = true;
+    if (e.code === "Space") {
+      e.preventDefault();
+      performAttack();
+    }
+  });
+  window.addEventListener("keyup", function (e) {
+    keys[e.code] = false;
+  });
+
+  renderer.domElement.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  renderer.domElement.addEventListener("mousedown", function (e) {
+    if (e.button === 2) {
+      isRightDrag = true;
+      lastMouseX = e.clientX;
+    } else if (e.button === 0) {
+      performAttack();
+    }
+  });
+  window.addEventListener("mouseup", function (e) {
+    if (e.button === 2) isRightDrag = false;
+  });
+  window.addEventListener("mousemove", function (e) {
+    if (!isRightDrag) return;
+    const dx = e.clientX - lastMouseX;
+    lastMouseX = e.clientX;
+    camYaw -= dx * 0.007;
+  });
+
+  window.addEventListener("resize", function () {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // =========================================================
+  // 11. Main Game Loop
+  // =========================================================
+  const clock = new THREE.Clock();
+  const zoneBadge = document.getElementById("zone-badge");
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+
+    if (state.attackCooldown > 0) state.attackCooldown -= dt;
+
+    // Player Movement
+    let fwd = 0;
+    let right = 0;
+    if (keys["KeyW"] || keys["ArrowUp"]) fwd += 1;
+    if (keys["KeyS"] || keys["ArrowDown"]) fwd -= 1;
+    if (keys["KeyD"] || keys["ArrowRight"]) right += 1;
+    if (keys["KeyA"] || keys["ArrowLeft"]) right -= 1;
+
+    const moving = fwd !== 0 || right !== 0;
+    if (moving) {
+      const len = Math.hypot(fwd, right);
+      fwd /= len;
+      right /= len;
+      const spd = 14 * dt;
+      const vx = (-Math.sin(camYaw) * fwd + Math.cos(camYaw) * right) * spd;
+      const vz = (-Math.cos(camYaw) * fwd - Math.sin(camYaw) * right) * spd;
+      player.position.x = Math.max(-32, Math.min(32, player.position.x + vx));
+      player.position.z = Math.max(-32, Math.min(32, player.position.z + vz));
+      player.rotation.y = Math.atan2(vx, vz);
+
+      state.walkCycle += dt * 11;
+      leftLegPivot.rotation.x = Math.sin(state.walkCycle) * 0.65;
+      rightLegPivot.rotation.x = -Math.sin(state.walkCycle) * 0.65;
+      leftArmPivot.rotation.x = -Math.sin(state.walkCycle) * 0.5;
+    } else {
+      leftLegPivot.rotation.x *= 0.85;
+      rightLegPivot.rotation.x *= 0.85;
+      leftArmPivot.rotation.x *= 0.85;
+    }
+
+    // Sword swing animation
+    if (state.swingTime > 0) {
+      state.swingTime -= dt;
+      const p = 1 - Math.max(0, state.swingTime / 0.22);
+      rightArmPivot.rotation.x = -Math.PI * 0.95 * Math.sin(p * Math.PI);
+    } else {
+      rightArmPivot.rotation.x = moving ? Math.sin(state.walkCycle) * 0.3 : 0;
+    }
+
+    // Player hit flash
+    if (state.playerHitFlash > 0) {
+      state.playerHitFlash -= dt;
+      shirtMat.color.setHex(0xef4444);
+    } else {
+      shirtMat.color.setHex(0x0ea5e9);
+    }
+
+    // Zone indicator
+    const inArena = isInsideArena(player.position.x, player.position.z);
+    if (inArena) {
+      zoneBadge.textContent = "위험! 몬스터 사냥터";
+      zoneBadge.className = "zone-badge arena";
+    } else {
+      zoneBadge.textContent = "안전 구역 (훈련장)";
+      zoneBadge.className = "zone-badge";
+    }
+
+    // Update Dummies
+    dummies.forEach(function (d) {
+      if (d.wobble > 0) {
+        d.wobble -= dt;
+        d.pivot.rotation.z = Math.sin(d.wobble * 50) * 0.22;
+      } else {
+        d.pivot.rotation.z *= 0.8;
+      }
+      if (d.flash > 0) {
+        d.flash -= dt;
+        d.torsoMat.color.setHex(0xffffff);
+      } else {
+        d.torsoMat.color.setHex(d.origColor);
+      }
+      updateEntityHpPos(
+        d.hpUI,
+        d.group.position.clone().add(new THREE.Vector3(0, 5.1 * d.cfg.scale, 0)),
+        (d.hp / d.maxHp) * 100
+      );
+    });
+
+    // Update Monsters
+    monsters.forEach(function (m) {
+      if (m.dead) {
+        m.respawnTimer -= dt;
+        if (m.respawnTimer <= 0) {
+          m.dead = false;
+          m.hp = m.maxHp;
+          m.group.position.set(m.type.x, 0, m.type.z);
+          m.group.visible = true;
+        }
+        return;
+      }
+
+      if (m.flash > 0) {
+        m.flash -= dt;
+        m.mat.color.setHex(0xffffff);
+      } else {
+        m.mat.color.setHex(m.origColor);
+      }
+
+      if (m.atkCooldown > 0) m.atkCooldown -= dt;
+
+      if (inArena) {
+        const dx = player.position.x - m.group.position.x;
+        const dz = player.position.z - m.group.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 2.2) {
+          m.group.position.x += (dx / dist) * m.type.speed * dt;
+          m.group.position.z += (dz / dist) * m.type.speed * dt;
+          m.group.rotation.y = Math.atan2(dx, dz);
+        } else if (m.atkCooldown <= 0) {
+          m.atkCooldown = 1.05;
+          state.hp -= m.type.atk;
+          state.playerHitFlash = 0.16;
+          spawnPopup(player.position.clone().add(new THREE.Vector3(0, 5.0, 0)), "-" + m.type.atk, "#ff4d4d", 20);
+          if (state.hp <= 0) {
+            player.position.set(-6, 0, 6);
+            state.hp = getMaxHp();
+            showToast("쓰러졌습니다! 안전 구역으로 부활합니다.");
+          }
+          updateHUD();
+        }
+      } else {
+        // Gentle wandering inside arena
+        m.wanderTimer -= dt;
+        if (m.wanderTimer <= 0) {
+          m.wanderTimer = 2 + Math.random() * 2;
+          m.wanderDir.set(Math.random() - 0.5, 0, Math.random() - 0.5).normalize();
+        }
+        const nx = m.group.position.x + m.wanderDir.x * m.type.speed * 0.35 * dt;
+        const nz = m.group.position.z + m.wanderDir.z * m.type.speed * 0.35 * dt;
+        if (nx > ARENA.minX + 1.5 && nx < ARENA.maxX - 1.5) m.group.position.x = nx;
+        if (nz > ARENA.minZ + 1.5 && nz < ARENA.maxZ - 1.5) m.group.position.z = nz;
+      }
+
+      updateEntityHpPos(
+        m.hpUI,
+        m.group.position.clone().add(new THREE.Vector3(0, m.bodyH + 0.7, 0)),
+        (m.hp / m.maxHp) * 100
+      );
+    });
+
+    // Update Loot Orbs
+    for (let i = lootOrbs.length - 1; i >= 0; i--) {
+      const orb = lootOrbs[i];
+      orb.life -= dt;
+      orb.mesh.rotation.y += dt * 2.5;
+      orb.mesh.position.y = 1.0 + Math.sin(clock.elapsedTime * 3.5 + orb.bobOffset) * 0.25;
+
+      const dist = player.position.distanceTo(orb.mesh.position);
+      if (dist < 3.0) {
+        pickupLoot(orb);
+        scene.remove(orb.mesh);
+        lootOrbs.splice(i, 1);
+      } else if (orb.life <= 0) {
+        scene.remove(orb.mesh);
+        lootOrbs.splice(i, 1);
+      }
+    }
+
+    // Smooth camera follow
+    const target = player.position.clone().add(new THREE.Vector3(0, 3, 0));
+    const camDist = 14;
+    const camHeight = 8.5;
+    camera.position.x += (target.x + Math.sin(camYaw) * camDist - camera.position.x) * 0.14;
+    camera.position.y += (target.y + camHeight - camera.position.y) * 0.14;
+    camera.position.z += (target.z + Math.cos(camYaw) * camDist - camera.position.z) * 0.14;
+    camera.lookAt(target);
+
+    renderer.render(scene, camera);
+  }
+
+  window.onload = function () {
+    updateHUD();
+    animate();
+  };
+})();
+</script>
+</body>
+</html>
