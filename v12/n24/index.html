@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MERRY CHRISTMAS 3D — 윤성</title>
+  <style>
+    :root{
+      --sky:#071120;        /* 밤하늘 위쪽 */
+      --sky2:#13294b;       /* 밤하늘 아래쪽 */
+      --snow:#ffffff;       /* 눈 */
+      --msg:#fffee0;        /* 카드 글씨 */
+      --green:#2f7d52;      /* 트리 색 */
+      --gold:#f3c969;
+    }
+
+    *{ box-sizing:border-box; margin:0; padding:0; }
+
+    body{
+      min-height:100vh;
+      overflow:hidden;
+      font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      background: linear-gradient(180deg, var(--sky) 0%, var(--sky2) 100%);
+      color: var(--msg);
+      user-select:none;
+    }
+
+    canvas#threeCanvas{
+      position:fixed;
+      inset:0;
+      width:100%;
+      height:100%;
+      z-index:1;
+      cursor:grab;
+    }
+
+    canvas#threeCanvas:active{
+      cursor:grabbing;
+    }
+
+    /* 작고 왼쪽 위에 고정 배치된 편지 카드 */
+    .card{
+      position:fixed;
+      top:22px;
+      left:22px;
+      z-index:2;
+      width:min(76vw, 272px);
+      padding:14px 16px 13px;
+      border-radius:16px;
+      background: rgba(9, 20, 38, 0.58);
+      border: 1px solid rgba(255, 254, 224, 0.18);
+      box-shadow:
+        0 14px 36px rgba(0, 0, 0, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(10px);
+      text-align:left;
+      pointer-events:auto;
+    }
+
+    .badge{
+      display:inline-block;
+      font-size:0.62rem;
+      letter-spacing:0.14em;
+      text-transform:uppercase;
+      color: rgba(255, 254, 224, 0.65);
+      margin-bottom:6px;
+    }
+
+    .divider{
+      width:28px;
+      height:1px;
+      margin:0 0 8px;
+      background: linear-gradient(90deg, rgba(255, 254, 224, 0.45), transparent);
+    }
+
+    .to-line, .msg-box, .from-line{
+      opacity:0;
+      transition: opacity 0.45s ease;
+    }
+
+    .show{ opacity:1; }
+
+    .to-line{
+      font-size:0.86rem;
+      font-weight:700;
+      letter-spacing:0.03em;
+      margin-bottom:5px;
+      color: var(--msg);
+    }
+
+    .msg-box{
+      min-height:42px;
+      font-size:0.8rem;
+      line-height:1.52;
+      white-space:pre-line;
+      color: var(--msg);
+      margin-bottom:6px;
+      word-break:keep-all;
+    }
+
+    .from-line{
+      font-size:0.78rem;
+      font-weight:600;
+      letter-spacing:0.04em;
+      color: rgba(255, 254, 224, 0.88);
+      margin-bottom:10px;
+      text-align:right;
+    }
+
+    .controls{
+      display:flex;
+      gap:5px;
+      justify-content:flex-start;
+      flex-wrap:wrap;
+    }
+
+    button{
+      padding:5px 9px;
+      border-radius:999px;
+      border:1px solid rgba(255, 254, 224, 0.24);
+      background: rgba(255, 254, 224, 0.09);
+      color: var(--msg);
+      font-size:0.68rem;
+      letter-spacing:0.01em;
+      cursor:pointer;
+      transition: background 0.2s ease, transform 0.15s ease;
+    }
+
+    button:hover{
+      background: rgba(255, 254, 224, 0.2);
+    }
+
+    button:active{
+      transform: scale(0.97);
+    }
+
+    .sound-hint{
+      margin-top:6px;
+      font-size:0.63rem;
+      line-height:1.35;
+      color: rgba(255, 254, 224, 0.54);
+    }
+
+    @media (max-width: 600px){
+      .card{
+        top:14px;
+        left:14px;
+        width:min(68vw, 236px);
+        padding:12px 13px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="threeCanvas"></canvas>
+
+  <aside class="card">
+    <div class="badge">3D Winter · 2026</div>
+    <div class="divider"></div>
+
+    <div class="to-line" id="toEl"></div>
+    <div class="msg-box" id="msgEl"></div>
+    <div class="from-line" id="fromEl"></div>
+
+    <div class="controls">
+      <button type="button" id="loopBtn">찬송가 루프: ON</button>
+      <button type="button" id="replayBtn">다시 보기</button>
+    </div>
+    <div class="sound-hint" id="soundHint">화면 클릭 시 〈기쁘다 구주 오셨네〉 무한 반복</div>
+  </aside>
+
+  <script type="module">
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
+
+    /* 전구 색 — colors 배열 */
+    var colors = ['#f3c969', '#d8484a', '#7fd4ff', '#ffffff', '#9ae6a0'];
+
+    /* 3D 씬·카메라·렌더러 초기화 */
+    var canvas = document.getElementById('threeCanvas');
+    var scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x0b1d36, 0.018);
+
+    var camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 140);
+    camera.position.set(0, 2.0, 12.6);
+    camera.lookAt(0, 1.45, 0);
+
+    var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+
+    /* 조명 */
+    var hemiLight = new THREE.HemisphereLight(0x88b4ff, 0x0b1628, 0.95);
+    scene.add(hemiLight);
+
+    var dirLight = new THREE.DirectionalLight(0xfff4d6, 1.4);
+    dirLight.position.set(6, 12, 8);
+    scene.add(dirLight);
+
+    var treeWarmLight = new THREE.PointLight(0xffdf9e, 1.6, 14);
+    treeWarmLight.position.set(0, 1.8, 2.5);
+    scene.add(treeWarmLight);
+
+    /* 3D 설원 바닥 */
+    var groundGeo = new THREE.CircleGeometry(28, 64);
+    var groundMat = new THREE.MeshStandardMaterial({
+      color: 0xdbe9ff,
+      roughness: 0.9,
+      metalness: 0.05
+    });
+    var ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -2.4;
+    scene.add(ground);
+
+    /* 3D 밤하늘 달 */
+    var moonGeo = new THREE.SphereGeometry(1.15, 32, 32);
+    var moonMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
+    var moonMesh = new THREE.Mesh(moonGeo, moonMat);
+    moonMesh.position.set(5.2, 6.2, -14);
+    scene.add(moonMesh);
+
+    var moonHaloGeo = new THREE.SphereGeometry(1.65, 32, 32);
+    var moonHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xf3c969,
+      transparent: true,
+      opacity: 0.2
+    });
+    var moonHalo = new THREE.Mesh(moonHaloGeo, moonHaloMat);
+    moonMesh.add(moonHalo);
+
+    /* 하늘 위로 떠다니는 3D 'MERRY CHRISTMAS' 플로팅 배너 */
+    var bannerGroup = new THREE.Group();
+    bannerGroup.position.set(0.6, 4.95, -1.2);
+    scene.add(bannerGroup);
+
+    var textCanvas = document.createElement('canvas');
+    textCanvas.width = 1024;
+    textCanvas.height = 192;
+    var tCtx = textCanvas.getContext('2d');
+    tCtx.clearRect(0, 0, textCanvas.width, textCanvas.height);
+
+    tCtx.font = '800 72px "Pretendard", "Segoe UI", sans-serif';
+    tCtx.textAlign = 'center';
+    tCtx.textBaseline = 'middle';
+    tCtx.shadowColor = 'rgba(243, 201, 105, 0.75)';
+    tCtx.shadowBlur = 24;
+    tCtx.fillStyle = '#fff5c8';
+    tCtx.fillText('MERRY CHRISTMAS', textCanvas.width / 2, textCanvas.height / 2);
+
+    var textTex = new THREE.CanvasTexture(textCanvas);
+    textTex.colorSpace = THREE.SRGBColorSpace;
+    var bannerPlateGeo = new THREE.PlaneGeometry(7.2, 1.35);
+    var bannerPlateMat = new THREE.MeshBasicMaterial({
+      map: textTex,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    var bannerPlate = new THREE.Mesh(bannerPlateGeo, bannerPlateMat);
+    bannerGroup.add(bannerPlate);
+
+    var barGeo = new THREE.BoxGeometry(6.6, 0.04, 0.06);
+    var barMat = new THREE.MeshStandardMaterial({
+      color: 0xf3c969,
+      emissive: 0x664d14,
+      metalness: 0.75,
+      roughness: 0.25
+    });
+    var topBar = new THREE.Mesh(barGeo, barMat);
+    topBar.position.set(0, 0.56, -0.02);
+    var botBar = new THREE.Mesh(barGeo, barMat);
+    botBar.position.set(0, -0.56, -0.02);
+    bannerGroup.add(topBar, botBar);
+
+    /* 3D 크리스마스 트리 */
+    var treeGroup = new THREE.Group();
+    treeGroup.position.set(0.3, 0.45, 0);
+    scene.add(treeGroup);
+
+    var treeColorHex = parseInt(
+      getComputedStyle(document.documentElement).getPropertyValue('--green').trim().replace('#', ''),
+      16
+    ) || 0x2f7d52;
+
+    var foliageMat = new THREE.MeshStandardMaterial({
+      color: treeColorHex,
+      roughness: 0.65,
+      metalness: 0.08,
+      flatShading: true
+    });
+
+    var tiers = [
+      { r: 0.85, h: 1.35, y: 1.55 },
+      { r: 1.25, h: 1.55, y: 0.85 },
+      { r: 1.65, h: 1.75, y: 0.05 },
+      { r: 2.05, h: 1.95, y: -0.82 }
+    ];
+
+    tiers.forEach(function(t){
+      var coneGeo = new THREE.ConeGeometry(t.r, t.h, 14);
+      var cone = new THREE.Mesh(coneGeo, foliageMat);
+      cone.position.y = t.y;
+      treeGroup.add(cone);
+    });
+
+    var trunkGeo = new THREE.CylinderGeometry(0.28, 0.34, 0.9, 12);
+    var trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c341e, roughness: 0.85 });
+    var trunk = new THREE.Mesh(trunkGeo, trunkMat);
+    trunk.position.y = -2.15;
+    treeGroup.add(trunk);
+
+    /* 꼭대기 3D 별 */
+    var starShape = new THREE.Shape();
+    var spikes = 5;
+    for (var s = 0; s < spikes * 2; s++){
+      var rad = (s % 2 === 0) ? 0.42 : 0.19;
+      var ang = (s * Math.PI) / spikes - Math.PI / 2;
+      var sx = Math.cos(ang) * rad;
+      var sy = Math.sin(ang) * rad;
+      if (s === 0) starShape.moveTo(sx, sy);
+      else starShape.lineTo(sx, sy);
+    }
+    starShape.closePath();
+
+    var starGeo = new THREE.ExtrudeGeometry(starShape, {
+      depth: 0.14,
+      bevelEnabled: true,
+      bevelThickness: 0.04,
+      bevelSize: 0.03,
+      bevelSegments: 2
+    });
+    var starMat = new THREE.MeshStandardMaterial({
+      color: 0xf3c969,
+      emissive: 0xffb703,
+      emissiveIntensity: 0.65,
+      metalness: 0.6,
+      roughness: 0.25
+    });
+    var starMesh = new THREE.Mesh(starGeo, starMat);
+    starMesh.position.set(0, 2.55, -0.07);
+    treeGroup.add(starMesh);
+
+    /* 3D 전구 27개 */
+    var bulbs3D = [];
+    var bulbGeo = new THREE.SphereGeometry(0.085, 14, 14);
+
+    for (var n = 0; n < 27; n++){
+      var frac = n / 26;
+      var yPos = 1.85 - frac * 3.35;
+      var maxR = 0.45 + frac * 1.55;
+      var angle = n * 2.39996;
+
+      var colHex = colors[n % colors.length];
+      var bulbMat = new THREE.MeshStandardMaterial({
+        color: colHex,
+        emissive: colHex,
+        emissiveIntensity: 0.1,
+        roughness: 0.2,
+        metalness: 0.1
+      });
+
+      var bMesh = new THREE.Mesh(bulbGeo, bulbMat);
+      bMesh.position.set(
+        Math.cos(angle) * maxR,
+        yPos,
+        Math.sin(angle) * maxR
+      );
+      treeGroup.add(bMesh);
+      bulbs3D.push({
+        mesh: bMesh,
+        mat: bulbMat,
+        delay: n * 0.05,
+        active: false
+      });
+    }
+
+    /* 밤하늘을 나는 3D 산타·썰매·루돌프 */
+    var santaGroup = new THREE.Group();
+    santaGroup.position.set(-9, 3.6, -2.5);
+    scene.add(santaGroup);
+
+    var sleighMat = new THREE.MeshStandardMaterial({ color: 0xb8292f, roughness: 0.4, metalness: 0.3 });
+    var goldMat = new THREE.MeshStandardMaterial({ color: 0xf3c969, roughness: 0.3, metalness: 0.7 });
+    var deerMat = new THREE.MeshStandardMaterial({ color: 0x7a4b2a, roughness: 0.75 });
+
+    var sleighBody = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.42, 0.62), sleighMat);
+    sleighBody.position.set(-0.7, 0.1, 0);
+    santaGroup.add(sleighBody);
+
+    var runnerGeo = new THREE.BoxGeometry(1.55, 0.06, 0.08);
+    var runnerL = new THREE.Mesh(runnerGeo, goldMat);
+    runnerL.position.set(-0.65, -0.18, 0.26);
+    var runnerR = new THREE.Mesh(runnerGeo, goldMat);
+    runnerR.position.set(-0.65, -0.18, -0.26);
+    santaGroup.add(runnerL, runnerR);
+
+    var santaTorso = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 14), sleighMat);
+    santaTorso.position.set(-0.7, 0.44, 0);
+    var santaCap = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.32, 12), sleighMat);
+    santaCap.position.set(-0.7, 0.74, 0);
+    santaGroup.add(santaTorso, santaCap);
+
+    var deerGroup = new THREE.Group();
+    deerGroup.position.set(0.85, 0.05, 0);
+    santaGroup.add(deerGroup);
+
+    var deerBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.34, 8, 12), deerMat);
+    deerBody.rotation.z = Math.PI / 2;
+    var deerHead = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 12), deerMat);
+    deerHead.position.set(0.28, 0.16, 0);
+    var redNose = new THREE.Mesh(
+      new THREE.SphereGeometry(0.045, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xff4d4d })
+    );
+    redNose.position.set(0.4, 0.16, 0);
+    deerGroup.add(deerBody, deerHead, redNose);
+
+    /* 3D 눈송이 250개 설정 */
+    var flakesData = [];
+    var snowGeo = new THREE.SphereGeometry(0.055, 8, 8);
+    var snowColorHex = parseInt(
+      getComputedStyle(document.documentElement).getPropertyValue('--snow').trim().replace('#', ''),
+      16
+    ) || 0xffffff;
+    var snowMat = new THREE.MeshBasicMaterial({ color: snowColorHex });
+    var snowGroup = new THREE.Group();
+    scene.add(snowGroup);
+
+    function rand(min, max){
+      return Math.random() * (max - min) + min;
+    }
+
+    function makeFlakes3D(n){
+      while (snowGroup.children.length > 0){
+        snowGroup.remove(snowGroup.children[0]);
+      }
+      flakesData = [];
+      for (var i = 0; i < n; i++){
+        var mesh = new THREE.Mesh(snowGeo, snowMat);
+        var scale = rand(0.65, 1.45);
+        mesh.scale.setScalar(scale);
+        var x = rand(-11, 11);
+        var y = rand(-2, 10);
+        var z = rand(-8, 5);
+        mesh.position.set(x, y, z);
+        snowGroup.add(mesh);
+
+        flakesData.push({
+          mesh: mesh,
+          s: rand(0.25, 0.95) * 0.022,
+          w: rand(1.5, 3.6),
+          p: rand(0, Math.PI * 2)
+        });
+      }
+    }
+    makeFlakes3D(250);
+
+    /* 마우스 드래그 3D 카메라 회전 */
+    var isDragging = false;
+    var prevX = 0;
+    var prevY = 0;
+    var yaw = 0;
+    var pitch = 0.14;
+
+    canvas.addEventListener('pointerdown', function(e){
+      isDragging = true;
+      prevX = e.clientX;
+      prevY = e.clientY;
+    });
+
+    window.addEventListener('pointermove', function(e){
+      if (!isDragging) return;
+      var dx = e.clientX - prevX;
+      var dy = e.clientY - prevY;
+      prevX = e.clientX;
+      prevY = e.clientY;
+      yaw -= dx * 0.006;
+      pitch = Math.max(-0.15, Math.min(0.55, pitch + dy * 0.004));
+    });
+
+    window.addEventListener('pointerup', function(){
+      isDragging = false;
+    });
+
+    window.addEventListener('resize', function(){
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    /* 타이머 관리 및 showCard */
+    var timers = [];
+    function at(ms, fn){
+      var id = setTimeout(fn, ms);
+      timers.push(id);
+    }
+    function clearAllTimers(){
+      timers.forEach(function(id){ clearTimeout(id); });
+      timers = [];
+    }
+
+    var toEl = document.getElementById('toEl');
+    var msgEl = document.getElementById('msgEl');
+    var fromEl = document.getElementById('fromEl');
+
+    function 전구_켜기(){
+      bulbs3D.forEach(function(b){ b.active = true; });
+    }
+
+    function 받는사람_띄우기(){
+      toEl.textContent = to;
+      toEl.classList.add('show');
+    }
+
+    function 메시지_한글자씩(){
+      msgEl.classList.add('show');
+      msgEl.textContent = '';
+      var chars = Array.from(msg);
+      chars.forEach(function(ch, idx){
+        at(idx * 70, function(){
+          msgEl.textContent += ch;
+        });
+      });
+    }
+
+    function 보내는사람_띄우기(){
+      fromEl.textContent = from;
+      fromEl.classList.add('show');
+    }
+
+    var to   = '부모님께';
+    var msg  = '올 한해 감사했습니다.\n2027년도 즐겁게 보내요!!!!!!';
+    var from = '-윤성';
+
+    function showCard(){
+      clearAllTimers();
+      toEl.textContent = '';
+      msgEl.textContent = '';
+      fromEl.textContent = '';
+      toEl.classList.remove('show');
+      msgEl.classList.remove('show');
+      fromEl.classList.remove('show');
+      bulbs3D.forEach(function(b){
+        b.active = false;
+        b.mat.emissiveIntensity = 0.08;
+      });
+
+      at(200,    전구_켜기);
+      at(700,    받는사람_띄우기);
+      at(1500,   메시지_한글자씩);     // 글자 간격 70ms
+      at(4690,   보내는사람_띄우기);
+    }
+
+    /* 〈기쁘다 구주 오셨네 (Joy to the World)〉 무한 루프 엔진 */
+    var noteFreq = {
+      'C3': 130.81, 'D3': 146.83, 'E3': 164.81, 'F3': 174.61, 'G3': 196.00, 'A3': 220.00, 'B3': 246.94,
+      'C4': 261.63, 'D4': 293.66, 'E4': 329.63, 'F4': 349.23, 'G4': 392.00, 'A4': 440.00, 'B4': 493.88,
+      'C5': 523.25, 'D5': 587.33, 'E5': 659.25, 'F5': 698.46, 'G5': 783.99, 'A5': 880.00, 'B5': 987.77,
+      'C6': 1046.50
+    };
+
+    var JOY_TO_THE_WORLD = {
+      tempoSec: 0.27,
+      totalBeats: 32,
+      melody: [
+        ['C6', 1.5], ['B5', 0.5], ['A5', 0.75], ['G5', 0.25],
+        ['F5', 1],   ['E5', 1],   ['D5', 1],   ['C5', 1],
+
+        ['G5', 1.5], ['A5', 0.5], ['A5', 1.5], ['B5', 0.5],
+        ['B5', 1.5], ['C6', 0.5], ['C6', 2],
+
+        ['C6', 1],   ['C6', 0.5], ['B5', 0.5], ['A5', 0.5], ['G5', 0.5], ['G5', 0.5], ['F5', 0.5],
+        ['E5', 1],   ['E5', 0.5], ['E5', 0.5], ['E5', 0.5], ['F5', 0.5], ['G5', 1],
+
+        ['F5', 0.75],['E5', 0.25],['D5', 0.5], ['C5', 0.5], ['C6', 1],
+        ['A5', 0.5], ['G5', 0.5], ['F5', 0.5], ['E5', 0.5], ['D5', 1],
+        ['C5', 2],   [null, 1]
+      ],
+      chords: [
+        { timeBeat: 0,  durBeat: 4, notes: ['C4', 'E4', 'G4'] },
+        { timeBeat: 4,  durBeat: 2, notes: ['F3', 'A3', 'C4'] },
+        { timeBeat: 6,  durBeat: 2, notes: ['G3', 'B3', 'D4', 'G4'] },
+        { timeBeat: 8,  durBeat: 4, notes: ['C4', 'E4', 'G4'] },
+        { timeBeat: 12, durBeat: 2, notes: ['G3', 'B3', 'D4', 'G4'] },
+        { timeBeat: 14, durBeat: 2, notes: ['C4', 'E4', 'G4', 'C5'] },
+        { timeBeat: 16, durBeat: 4, notes: ['C4', 'E4', 'G4', 'C5'] },
+        { timeBeat: 20, durBeat: 4, notes: ['A3', 'C4', 'E4', 'A4'] },
+        { timeBeat: 24, durBeat: 2, notes: ['F3', 'A3', 'C4', 'F4'] },
+        { timeBeat: 26, durBeat: 2, notes: ['G3', 'B3', 'D4', 'G4'] },
+        { timeBeat: 28, durBeat: 4, notes: ['C4', 'E4', 'G4'] }
+      ],
+      bass: [
+        ['C3', 2], ['G3', 2],
+        ['F3', 2], ['G3', 2],
+        ['C3', 2], ['G3', 2],
+        ['C3', 2], ['C4', 2],
+
+        ['C3', 2], ['E3', 2],
+        ['A3', 2], ['E3', 2],
+        ['F3', 2], ['G3', 2],
+        ['C3', 2], ['C3', 2]
+      ]
+    };
+
+    var audioCtx = null;
+    var isLoopEnabled = true;
+    var loopSchedulerId = null;
+    var nextCycleTime = 0;
+
+    function playJoyTone(freq, startTime, duration, type, peakGain){
+      if (!audioCtx || !freq) return;
+      var osc = audioCtx.createOscillator();
+      var gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, startTime);
+
+      gain.gain.setValueAtTime(0.0001, startTime);
+      gain.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + Math.max(0.04, duration * 0.94));
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(startTime);
+      osc.stop(startTime + duration + 0.01);
+    }
+
+    function scheduleJoyCycle(arr, cycleStart){
+      var beat = arr.tempoSec;
+      var mCursor = cycleStart;
+      arr.melody.forEach(function(item){
+        var pitch = item[0];
+        var beats = item[1];
+        var dur = beats * beat;
+        if (pitch && noteFreq[pitch]){
+          playJoyTone(noteFreq[pitch], mCursor, dur, 'triangle', 0.13);
+          playJoyTone(noteFreq[pitch] * 2, mCursor, dur * 0.5, 'sine', 0.022);
+        }
+        mCursor += dur;
+      });
+
+      arr.chords.forEach(function(ch){
+        var start = cycleStart + ch.timeBeat * beat;
+        var dur = ch.durBeat * beat;
+        ch.notes.forEach(function(n, idx){
+          if (noteFreq[n]){
+            playJoyTone(noteFreq[n], start + idx * 0.015, dur * 0.9, 'sine', 0.036);
+          }
+        });
+      });
+
+      var bCursor = cycleStart;
+      arr.bass.forEach(function(item){
+        var pitch = item[0];
+        var beats = item[1];
+        var dur = beats * beat;
+        if (pitch && noteFreq[pitch]){
+          playJoyTone(noteFreq[pitch], bCursor, dur * 0.86, 'sine', 0.11);
+        }
+        bCursor += dur;
+      });
+    }
+
+    function pumpJoyLoop(){
+      if (!isLoopEnabled || !audioCtx) return;
+      var cycleDur = JOY_TO_THE_WORLD.totalBeats * JOY_TO_THE_WORLD.tempoSec;
+      if (nextCycleTime === 0){
+        nextCycleTime = audioCtx.currentTime + 0.05;
+      }
+      while (nextCycleTime < audioCtx.currentTime + 1.25){
+        scheduleJoyCycle(JOY_TO_THE_WORLD, nextCycleTime);
+        nextCycleTime += cycleDur;
+      }
+      loopSchedulerId = setTimeout(pumpJoyLoop, 220);
+    }
+
+    function startJoyLoop(){
+      var AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+      if (!audioCtx){
+        audioCtx = new AudioContextClass();
+      }
+      if (audioCtx.state === 'suspended'){
+        audioCtx.resume();
+      }
+      isLoopEnabled = true;
+      updateLoopUI();
+      if (!loopSchedulerId){
+        pumpJoyLoop();
+      }
+      document.getElementById('soundHint').textContent = '〈기쁘다 구주 오셨네〉 무한 반복 재생 중';
+    }
+
+    function stopJoyLoop(){
+      isLoopEnabled = false;
+      if (loopSchedulerId){
+        clearTimeout(loopSchedulerId);
+        loopSchedulerId = null;
+      }
+      nextCycleTime = 0;
+      updateLoopUI();
+      document.getElementById('soundHint').textContent = '음악 루프가 꺼져 있습니다.';
+    }
+
+    function updateLoopUI(){
+      var btn = document.getElementById('loopBtn');
+      btn.textContent = isLoopEnabled ? '찬송가 루프: ON' : '찬송가 루프: OFF';
+    }
+
+    function unlockAudioOnInteraction(){
+      if (isLoopEnabled){
+        startJoyLoop();
+      }
+      window.removeEventListener('pointerdown', unlockAudioOnInteraction);
+      window.removeEventListener('keydown', unlockAudioOnInteraction);
+    }
+    window.addEventListener('pointerdown', unlockAudioOnInteraction, { passive: true });
+    window.addEventListener('keydown', unlockAudioOnInteraction);
+
+    document.getElementById('loopBtn').addEventListener('click', function(e){
+      e.stopPropagation();
+      if (isLoopEnabled){
+        stopJoyLoop();
+      } else {
+        startJoyLoop();
+      }
+    });
+
+    document.getElementById('replayBtn').addEventListener('click', function(e){
+      e.stopPropagation();
+      showCard();
+      if (isLoopEnabled){
+        startJoyLoop();
+      }
+    });
+
+    /* 3D 애니메이션 루프 */
+    var clock = new THREE.Clock();
+    function animate(){
+      var t = clock.getElapsedTime();
+
+      treeGroup.rotation.y = t * 0.24;
+      starMesh.rotation.y = t * 1.1;
+
+      bannerGroup.position.y = 4.95 + Math.sin(t * 1.35) * 0.24;
+      bannerGroup.position.x = 0.6 + Math.sin(t * 0.55) * 0.45;
+      bannerGroup.rotation.z = Math.sin(t * 0.9) * 0.035;
+      bannerGroup.rotation.y = Math.cos(t * 0.6) * 0.08;
+
+      santaGroup.position.x += 0.032;
+      if (santaGroup.position.x > 10.5){
+        santaGroup.position.x = -10.5;
+      }
+      santaGroup.position.y = 3.55 + Math.sin(t * 2.1) * 0.28;
+      santaGroup.rotation.z = Math.cos(t * 2.1) * 0.06;
+      deerGroup.position.y = 0.05 + Math.sin(t * 9) * 0.04;
+
+      bulbs3D.forEach(function(b){
+        if (!b.active) return;
+        var phase = ((t - b.delay) % 1.6 + 1.6) % 1.6;
+        var wave = 0.5 + 0.5 * Math.sin((phase / 1.6) * Math.PI * 2);
+        b.mat.emissiveIntensity = 0.25 + wave * 1.35;
+        var sc = 0.88 + wave * 0.28;
+        b.mesh.scale.setScalar(sc);
+      });
+
+      for (var i = 0; i < flakesData.length; i++){
+        var f = flakesData[i];
+        f.p += 0.02 * f.w;
+        f.mesh.position.x += Math.sin(f.p) * 0.004 * f.w;
+        f.mesh.position.y -= f.s;
+        if (f.mesh.position.y < -2.35){
+          f.mesh.position.y = 9.5;
+          f.mesh.position.x = rand(-11, 11);
+        }
+      }
+
+      var radius = 12.6;
+      camera.position.x = Math.sin(yaw) * Math.cos(pitch) * radius;
+      camera.position.y = 1.45 + Math.sin(pitch) * radius;
+      camera.position.z = Math.cos(yaw) * Math.cos(pitch) * radius;
+      camera.lookAt(0, 1.5, 0);
+
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+
+    showCard();
+    animate();
+  </script>
+</body>
+</html>
