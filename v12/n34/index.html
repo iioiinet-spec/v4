@@ -1,0 +1,1516 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>승유의 3D 크리스마스 카드</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 동글동글한 한글/영문 폰트 로드 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Jua&family=Quicksand:wght@600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --font-kr: 'Jua', sans-serif;
+      --font-en: 'Fredoka', 'Quicksand', sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-kr);
+      background:
+        radial-gradient(circle at 20% 20%, rgba(180, 50, 50, 0.16), transparent 40%),
+        radial-gradient(circle at 80% 80%, rgba(30, 90, 70, 0.22), transparent 45%),
+        radial-gradient(circle at 50% 50%, #1d263b 0%, #0d1321 75%, #070a12 100%);
+      overflow-x: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+    }
+
+    /* 배경 전체에 은은하게 내리는 눈 Canvas */
+    #bgSnowCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* 3D 책 스테이지 (가로 4 : 세로 3 비율) */
+    .stage {
+      position: relative;
+      z-index: 10;
+      width: min(92vw, 880px);
+      aspect-ratio: 4 / 3;
+      perspective: 2200px;
+      margin: 16px auto;
+    }
+
+    /* 책 본체 */
+    .book {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transform-style: preserve-3d;
+      border-radius: 18px;
+      box-shadow:
+        0 30px 70px rgba(0, 0, 0, 0.65),
+        0 0 0 2px rgba(255, 224, 150, 0.18),
+        0 12px 24px rgba(0, 0, 0, 0.4);
+    }
+
+    /* 책 등(왼쪽 바인딩 느낌) */
+    .book::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 22px;
+      background: linear-gradient(90deg, rgba(0,0,0,0.55), rgba(255,255,255,0.1) 45%, rgba(0,0,0,0.28) 100%);
+      border-radius: 18px 0 0 18px;
+      z-index: 100;
+      pointer-events: none;
+    }
+
+    /* 개별 페이지 */
+    .page {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      transform-origin: left center;
+      transform-style: preserve-3d;
+      transition: transform 1.15s cubic-bezier(0.24, 0.72, 0.25, 1), box-shadow 1.15s ease;
+      border-radius: 18px;
+      cursor: default;
+    }
+
+    .page.flipped {
+      transform: rotateY(-178deg);
+      pointer-events: none;
+    }
+
+    /* 페이지 앞면/뒷면 */
+    .page-front,
+    .page-back {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      backface-visibility: hidden;
+      border-radius: 18px;
+      overflow: hidden;
+    }
+
+    .page-back {
+      transform: rotateY(180deg);
+      background:
+        linear-gradient(135deg, #f3e8d2 0%, #e7d6b8 100%);
+      box-shadow: inset -12px 0 28px rgba(0,0,0,0.14);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: rgba(120, 90, 55, 0.35);
+      font-family: var(--font-en);
+      font-size: clamp(1rem, 2.2vw, 1.5rem);
+      letter-spacing: 0.12em;
+    }
+
+    /* 페이지 두께감 하이라이트 */
+    .page-front::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 18px;
+      box-shadow:
+        inset 18px 0 28px rgba(0, 0, 0, 0.2),
+        inset -2px 0 4px rgba(255, 255, 255, 0.25);
+      pointer-events: none;
+      z-index: 40;
+    }
+
+    /* 페이지 z-index 순서 */
+    #page1 { z-index: 30; }
+    #page2 { z-index: 20; }
+    #page3 { z-index: 10; }
+
+    /* 책장 모서리 넘김 힌트 */
+    .page-corner-hint {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: 56px;
+      height: 56px;
+      background: linear-gradient(315deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.08) 45%, transparent 50%);
+      border-bottom-right-radius: 18px;
+      pointer-events: none;
+      z-index: 45;
+    }
+
+    /* ========================================
+       PAGE 1: 밤하늘, 산타 썰매, 실사풍 트리
+    ======================================== */
+    .cover-bg {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background:
+        radial-gradient(circle at 75% 18%, rgba(255, 245, 200, 0.22), transparent 22%),
+        radial-gradient(circle at 50% 88%, rgba(255, 195, 100, 0.18), transparent 40%),
+        linear-gradient(180deg, #071024 0%, #0d2042 46%, #18365e 78%, #dce7f5 94%, #f4f8fc 100%);
+    }
+
+    #page1Snow {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 15;
+    }
+
+    /* 별 반짝임 */
+    .star {
+      position: absolute;
+      background: #fff;
+      border-radius: 50%;
+      box-shadow: 0 0 8px rgba(255, 255, 230, 0.9);
+      animation: twinkle var(--dur, 2.8s) ease-in-out infinite alternate;
+      animation-delay: var(--delay, 0s);
+    }
+
+    @keyframes twinkle {
+      0% { opacity: 0.25; transform: scale(0.75); }
+      100% { opacity: 1; transform: scale(1.25); }
+    }
+
+    /* 달 */
+    .moon {
+      position: absolute;
+      top: 9%;
+      right: 11%;
+      width: clamp(46px, 8vw, 76px);
+      height: clamp(46px, 8vw, 76px);
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #fffef2, #f7e4a8 65%, #e5c675 100%);
+      box-shadow:
+        0 0 32px rgba(255, 240, 175, 0.65),
+        0 0 70px rgba(255, 230, 140, 0.28);
+      z-index: 2;
+    }
+
+    /* 산타 썰매 비행 애니메이션 */
+    .santa-track {
+      position: absolute;
+      top: 15%;
+      left: -38%;
+      width: clamp(180px, 31vw, 290px);
+      z-index: 6;
+      animation: flySanta 17s linear infinite;
+      filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
+      pointer-events: none;
+    }
+
+    @keyframes flySanta {
+      0% { transform: translateX(0) translateY(10px) rotate(-2deg); opacity: 0; }
+      8% { opacity: 1; }
+      35% { transform: translateX(52vw) translateY(-16px) rotate(1deg); }
+      65% { transform: translateX(100vw) translateY(4px) rotate(-2deg); }
+      92% { opacity: 1; }
+      100% { transform: translateX(150vw) translateY(-18px) rotate(0deg); opacity: 0; }
+    }
+
+    /* 실사풍 트리 래퍼 */
+    .tree-wrapper {
+      position: absolute;
+      bottom: 6%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: clamp(220px, 41%, 340px);
+      height: 82%;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 10;
+      filter: drop-shadow(0 18px 26px rgba(0, 0, 0, 0.55));
+    }
+
+    /* 트리 전구 반짝임 */
+    .fairy-light {
+      animation: bulbGlow var(--ldur, 1.8s) ease-in-out infinite alternate;
+      animation-delay: var(--ldelay, 0s);
+    }
+
+    @keyframes bulbGlow {
+      0% { opacity: 0.35; filter: brightness(0.9); }
+      100% { opacity: 1; filter: brightness(1.5); }
+    }
+
+    .star-glow {
+      animation: starPulse 2.4s ease-in-out infinite alternate;
+      transform-origin: 200px 44px;
+    }
+
+    @keyframes starPulse {
+      0% { transform: scale(0.95); filter: drop-shadow(0 0 8px #ffe484); }
+      100% { transform: scale(1.08); filter: drop-shadow(0 0 20px #fff2a6); }
+    }
+
+    /* 실사풍 트리 Canvas */
+    #realisticTreeCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+    }
+
+    /* 선물 상자 컨테이너 */
+    .gifts-container {
+      position: absolute;
+      bottom: 4.5%;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: clamp(8px, 1.8vw, 18px);
+      z-index: 25;
+      pointer-events: auto;
+    }
+
+    .gift-box {
+      position: relative;
+      cursor: pointer;
+      transform-origin: bottom center;
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.25s ease;
+      filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.45));
+    }
+
+    .gift-box:hover:not(.open) {
+      transform: translateY(-4px) scale(1.06) rotate(-2deg);
+      filter: drop-shadow(0 12px 18px rgba(255, 224, 130, 0.35));
+    }
+
+    .gift-box .gift-lid {
+      transform-origin: left bottom;
+      transition: transform 0.55s cubic-bezier(0.22, 1.4, 0.36, 1);
+    }
+
+    .gift-box.open .gift-lid {
+      transform: translate(-8px, -18px) rotate(-32deg);
+    }
+
+    .gift-box.open .gift-glow {
+      opacity: 1;
+      transform: scale(1.25);
+    }
+
+    .gift-glow {
+      position: absolute;
+      left: 50%;
+      top: 12%;
+      width: 72%;
+      height: 45%;
+      transform: translateX(-50%) scale(0.5);
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 244, 175, 0.95), rgba(255, 200, 90, 0.35) 55%, transparent 75%);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.4s ease, transform 0.5s ease;
+      z-index: 1;
+    }
+
+    /* 선물 상자 메시지 말풍선 */
+    .gift-message {
+      position: absolute;
+      bottom: calc(100% + 14px);
+      left: 50%;
+      transform: translateX(-50%) translateY(10px) scale(0.75);
+      background: rgba(255, 252, 240, 0.96);
+      color: #5c2b1d;
+      font-family: var(--font-kr);
+      font-size: clamp(0.72rem, 1.25vw, 0.88rem);
+      padding: 7px 12px;
+      border-radius: 14px;
+      border: 2px solid #eab308;
+      white-space: nowrap;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.22, 1.4, 0.36, 1);
+      z-index: 60;
+    }
+
+    .gift-message::after {
+      content: "";
+      position: absolute;
+      top: 100%;
+      left: 50%;
+      transform: translateX(-50%);
+      border: 6px solid transparent;
+      border-top-color: #eab308;
+    }
+
+    .gift-box.open .gift-message {
+      opacity: 1;
+      transform: translateX(-50%) translateY(-4px) scale(1);
+    }
+
+    /* 파티클 (하트/별) */
+    .gift-particle {
+      position: absolute;
+      left: 50%;
+      top: 28%;
+      font-size: 16px;
+      pointer-events: none;
+      z-index: 55;
+      animation: particleBurst 1.15s cubic-bezier(0.16, 0.84, 0.44, 1) forwards;
+    }
+
+    @keyframes particleBurst {
+      0% {
+        opacity: 1;
+        transform: translate(-50%, 0) scale(0.4) rotate(0deg);
+      }
+      70% {
+        opacity: 1;
+      }
+      100% {
+        opacity: 0;
+        transform: translate(calc(-50% + var(--tx)), var(--ty)) scale(1.15) rotate(var(--rot));
+      }
+    }
+
+    /* 1페이지 눈 언덕 */
+    .snow-hills {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 15%;
+      z-index: 8;
+      pointer-events: none;
+    }
+
+    /* ========================================
+       PAGE 2: 부모님께 드리는 따뜻한 편지
+    ======================================== */
+    .letter-bg {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background:
+        radial-gradient(circle at 12% 16%, rgba(255, 224, 150, 0.25), transparent 28%),
+        radial-gradient(circle at 88% 84%, rgba(210, 90, 80, 0.14), transparent 32%),
+        radial-gradient(circle at 50% 50%, #fffdf7 0%, #f9f0dc 68%, #eedcb9 100%);
+      color: #4a2f1d;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(18px, 4.5%, 42px);
+    }
+
+    /* 따뜻한 편지지 프레임 */
+    .letter-card {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border: 2.5px solid #c99d56;
+      border-radius: 16px;
+      background: rgba(255, 253, 248, 0.72);
+      box-shadow:
+        inset 0 0 0 6px rgba(201, 157, 86, 0.16),
+        0 10px 28px rgba(120, 80, 40, 0.12);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(16px, 4%, 36px);
+      text-align: center;
+      overflow: hidden;
+    }
+
+    /* 보케 불빛 */
+    .bokeh {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(12px);
+      pointer-events: none;
+      animation: floatBokeh 5s ease-in-out infinite alternate;
+    }
+
+    @keyframes floatBokeh {
+      0% { transform: translateY(0) scale(1); opacity: 0.45; }
+      100% { transform: translateY(-10px) scale(1.1); opacity: 0.75; }
+    }
+
+    /* ========================================
+       PAGE 3: 아치형 마지막 장 (Merry Christmas)
+    ======================================== */
+    .final-bg {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background:
+        radial-gradient(circle at 50% 45%, #2b4a3e 0%, #152b24 58%, #0b1814 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    /* 아치형 창문 프레임 */
+    .arch-window {
+      position: relative;
+      width: clamp(230px, 50%, 400px);
+      height: 82%;
+      border-radius: 999px 999px 18px 18px;
+      background:
+        radial-gradient(circle at 50% 30%, rgba(255, 224, 155, 0.22), transparent 45%),
+        linear-gradient(180deg, #0b1833 0%, #132c57 56%, #24456e 86%, #eaf2fb 100%);
+      border: 8px solid #d4af63;
+      box-shadow:
+        0 0 0 5px rgba(25, 62, 42, 0.9),
+        0 0 38px rgba(255, 215, 130, 0.28),
+        inset 0 0 40px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 20px 24px;
+      text-align: center;
+      overflow: hidden;
+      z-index: 10;
+    }
+
+    #page3Snow {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 12;
+    }
+
+    .arch-title {
+      font-family: var(--font-en);
+      font-size: clamp(2.1rem, 5.2vw, 3.85rem);
+      line-height: 1.08;
+      font-weight: 700;
+      color: #fff6db;
+      text-shadow:
+        0 4px 0 #b83b3b,
+        0 0 22px rgba(255, 214, 120, 0.78),
+        0 0 45px rgba(255, 180, 90, 0.4);
+      letter-spacing: 0.02em;
+      z-index: 15;
+    }
+
+    /* 버튼 스타일 */
+    .nav-btn {
+      font-family: var(--font-kr);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 18px;
+      border-radius: 999px;
+      font-size: clamp(0.88rem, 1.5vw, 1.05rem);
+      cursor: pointer;
+      transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+      border: 1.5px solid rgba(255, 236, 179, 0.65);
+      background: linear-gradient(180deg, #d94646 0%, #a82727 100%);
+      color: #fff;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+      z-index: 50;
+    }
+
+    .nav-btn:hover {
+      transform: translateY(-2px) scale(1.03);
+      box-shadow: 0 10px 22px rgba(0, 0, 0, 0.45);
+    }
+
+    .nav-btn:active {
+      transform: translateY(1px) scale(0.98);
+    }
+
+    .nav-btn.secondary {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.08));
+      backdrop-filter: blur(8px);
+      border-color: rgba(255, 255, 255, 0.4);
+    }
+
+    /* 플로팅 음악 버튼 */
+    .music-btn {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 200;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1.5px solid rgba(255, 224, 140, 0.55);
+      color: #ffeab3;
+      font-family: var(--font-kr);
+      font-size: 0.95rem;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38);
+      cursor: pointer;
+      transition: transform 0.2s ease, background 0.2s ease;
+    }
+
+    .music-btn:hover {
+      transform: scale(1.05);
+      background: rgba(185, 48, 48, 0.85);
+    }
+
+    .music-btn.playing .note-icon {
+      animation: bounceNote 0.9s ease-in-out infinite alternate;
+    }
+
+    @keyframes bounceNote {
+      0% { transform: translateY(0) rotate(-6deg); }
+      100% { transform: translateY(-3px) rotate(6deg); }
+    }
+
+    /* 하단 페이지 인디케이터 */
+    .dots {
+      display: flex;
+      gap: 10px;
+      margin-top: 10px;
+      z-index: 20;
+    }
+
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.28);
+      transition: width 0.3s ease, background 0.3s ease;
+      cursor: pointer;
+    }
+
+    .dot.active {
+      width: 28px;
+      background: #f6c96e;
+      box-shadow: 0 0 12px rgba(246, 201, 110, 0.75);
+    }
+  </style>
+</head>
+<body>
+  <!-- 전체 배경 눈 Canvas -->
+  <canvas id="bgSnowCanvas"></canvas>
+
+  <!-- 캐롤 음악 토글 버튼 -->
+  <button id="musicToggle" class="music-btn" aria-label="캐롤 음악 켜기/끄기">
+    <span class="note-icon text-lg">🎵</span>
+    <span id="musicLabel">캐롤 재생</span>
+  </button>
+
+  <!-- 3D 플립북 스테이지 (4:3 비율) -->
+  <main class="stage">
+    <div class="book" id="book">
+
+      <!-- =========================================
+           PAGE 1: 첫 장 (눈, 산타 썰매, 실사풍 트리)
+      ========================================== -->
+      <section class="page" id="page1">
+        <div class="page-front cover-bg">
+          <!-- 별 컨테이너 -->
+          <div id="starsLayer" class="absolute inset-0 pointer-events-none"></div>
+
+          <!-- 보름달 -->
+          <div class="moon"></div>
+
+          <!-- 밤하늘을 나는 산타와 루돌프 썰매 -->
+          <div class="santa-track" aria-hidden="true">
+            <svg viewBox="0 0 360 110" class="w-full h-auto" fill="none">
+              <!-- 마법 반짝임 꼬리 -->
+              <path d="M8 72 Q 40 60 72 70" stroke="rgba(255,235,160,0.65)" stroke-width="2.5" stroke-dasharray="4 6" stroke-linecap="round"/>
+              <!-- 썰매 -->
+              <g fill="#120d16">
+                <path d="M40 78 L112 78 C126 78 134 70 136 60" stroke="#f5d076" stroke-width="3.5" stroke-linecap="round"/>
+                <path d="M48 78 L52 62 L106 62 L114 78" fill="#991b1b" stroke="#f5d076" stroke-width="2"/>
+                <!-- 선물 보따리 -->
+                <circle cx="64" cy="54" r="11" fill="#7c2d12"/>
+                <!-- 산타 몸통 & 모자 -->
+                <circle cx="88" cy="48" r="9.5" fill="#dc2626"/>
+                <circle cx="89" cy="36" r="6" fill="#fde68a"/>
+                <path d="M83 34 Q89 20 79 26 Z" fill="#dc2626"/>
+                <circle cx="78" cy="26" r="2.2" fill="#fff"/>
+                <path d="M86 38 Q92 43 96 38" fill="#fff"/>
+              </g>
+              <!-- 고삐 -->
+              <path d="M98 46 Q145 55 186 48 Q230 55 270 46" stroke="#f5d076" stroke-width="1.3" opacity="0.8"/>
+              <!-- 루돌프 1 (뒤) -->
+              <g transform="translate(175,38)" fill="#5c3a21">
+                <ellipse cx="18" cy="24" rx="18" ry="8"/>
+                <path d="M30 22 L40 10 L46 13 L38 25 Z"/>
+                <circle cx="48" cy="11" r="2.3" fill="#2b190d"/>
+                <path d="M40 8 L38 0 M42 7 L45 1" stroke="#3b2314" stroke-width="1.6"/>
+                <path d="M8 29 L2 44 M15 30 L12 45 M26 29 L33 43 M31 28 L39 40" stroke="#4a2e19" stroke-width="3" stroke-linecap="round"/>
+              </g>
+              <!-- 루돌프 2 (앞 - 빨간 코) -->
+              <g transform="translate(260,30)" fill="#6b4426">
+                <ellipse cx="18" cy="24" rx="19" ry="8.5"/>
+                <path d="M31 22 L42 9 L48 12 L39 25 Z"/>
+                <circle cx="51" cy="11" r="3" fill="#ef4444"/>
+                <circle cx="51" cy="11" r="6" fill="rgba(239,68,68,0.4)"/>
+                <path d="M42 8 L40 -1 M44 7 L48 0" stroke="#3b2314" stroke-width="1.8"/>
+                <path d="M8 29 L0 44 M15 30 L13 46 M26 29 L35 43 M32 28 L42 39" stroke="#52331b" stroke-width="3" stroke-linecap="round"/>
+              </g>
+            </svg>
+          </div>
+
+          <!-- 눈 쌓인 언덕 -->
+          <svg class="snow-hills" viewBox="0 0 800 120" preserveAspectRatio="none">
+            <path d="M0 55 Q190 15 410 52 T800 40 L800 120 L0 120 Z" fill="#c9d9eb"/>
+            <path d="M0 78 Q250 40 500 72 T800 62 L800 120 L0 120 Z" fill="#edf4fb"/>
+          </svg>
+
+          <!-- 실사풍 풍성한 크리스마스 트리 (고해상도 Canvas 전나무) -->
+          <div class="tree-wrapper">
+            <canvas id="realisticTreeCanvas" aria-label="실사풍 크리스마스 트리"></canvas>
+          </div>
+
+          <!-- 트리 아래 클릭 가능한 선물 상자 3개 -->
+          <div class="gifts-container" aria-label="클릭해서 열 수 있는 선물 상자">
+            <!-- 선물 1: 레드 / 골드 -->
+            <div class="gift-box" data-gift="0" role="button" tabindex="0" aria-label="첫 번째 선물 상자 열기">
+              <div class="gift-glow"></div>
+              <div class="gift-message">사랑이 가득한 크리스마스! ❤️</div>
+              <svg viewBox="0 0 90 86" class="w-14 sm:w-16 md:w-20 h-auto overflow-visible">
+                <defs>
+                  <linearGradient id="gRedFront" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#e11d48"/>
+                    <stop offset="100%" stop-color="#881337"/>
+                  </linearGradient>
+                  <linearGradient id="gGoldRib" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stop-color="#fef08a"/>
+                    <stop offset="50%" stop-color="#eab308"/>
+                    <stop offset="100%" stop-color="#a16207"/>
+                  </linearGradient>
+                </defs>
+                <!-- 상자 본체 -->
+                <rect x="10" y="34" width="70" height="48" rx="4" fill="url(#gRedFront)"/>
+                <rect x="10" y="34" width="70" height="48" rx="4" fill="rgba(255,255,255,0.06)"/>
+                <rect x="39" y="34" width="12" height="48" fill="url(#gGoldRib)"/>
+                <rect x="10" y="53" width="70" height="9" fill="url(#gGoldRib)" opacity="0.9"/>
+                <!-- 뚜껑 그룹 -->
+                <g class="gift-lid">
+                  <rect x="5" y="21" width="80" height="16" rx="3" fill="#be123c"/>
+                  <rect x="39" y="21" width="12" height="16" fill="url(#gGoldRib)"/>
+                  <!-- 리본 매듭 -->
+                  <path d="M45 21 C32 5, 16 10, 22 21 Z" fill="url(#gGoldRib)"/>
+                  <path d="M45 21 C58 5, 74 10, 68 21 Z" fill="url(#gGoldRib)"/>
+                  <circle cx="45" cy="19" r="5" fill="#facc15"/>
+                </g>
+              </svg>
+            </div>
+
+            <!-- 선물 2: 그린 / 화이트 (중앙 큰 상자) -->
+            <div class="gift-box" data-gift="1" role="button" tabindex="0" aria-label="두 번째 선물 상자 열기">
+              <div class="gift-glow"></div>
+              <div class="gift-message">건강하고 행복하세요! ✨</div>
+              <svg viewBox="0 0 100 96" class="w-16 sm:w-20 md:w-24 h-auto overflow-visible">
+                <defs>
+                  <linearGradient id="gGreenFront" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#15803d"/>
+                    <stop offset="100%" stop-color="#052e16"/>
+                  </linearGradient>
+                  <linearGradient id="gWhiteRib" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stop-color="#ffffff"/>
+                    <stop offset="50%" stop-color="#f1f5f9"/>
+                    <stop offset="100%" stop-color="#cbd5e1"/>
+                  </linearGradient>
+                </defs>
+                <!-- 상자 본체 -->
+                <rect x="10" y="36" width="80" height="56" rx="5" fill="url(#gGreenFront)"/>
+                <rect x="43" y="36" width="14" height="56" fill="url(#gWhiteRib)"/>
+                <rect x="10" y="59" width="80" height="10" fill="url(#gWhiteRib)" opacity="0.92"/>
+                <!-- 뚜껑 그룹 -->
+                <g class="gift-lid">
+                  <rect x="4" y="22" width="92" height="18" rx="4" fill="#166534"/>
+                  <rect x="43" y="22" width="14" height="18" fill="url(#gWhiteRib)"/>
+                  <!-- 리본 매듭 -->
+                  <path d="M50 22 C35 3, 18 9, 25 22 Z" fill="url(#gWhiteRib)"/>
+                  <path d="M50 22 C65 3, 82 9, 75 22 Z" fill="url(#gWhiteRib)"/>
+                  <circle cx="50" cy="20" r="5.5" fill="#f8fafc"/>
+                </g>
+              </svg>
+            </div>
+
+            <!-- 선물 3: 골드 / 레드 -->
+            <div class="gift-box" data-gift="2" role="button" tabindex="0" aria-label="세 번째 선물 상자 열기">
+              <div class="gift-glow"></div>
+              <div class="gift-message">올해도 고맙습니다! 🎁</div>
+              <svg viewBox="0 0 84 80" class="w-12 sm:w-14 md:w-16 h-auto overflow-visible">
+                <defs>
+                  <linearGradient id="gGoldFront" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#f59e0b"/>
+                    <stop offset="100%" stop-color="#92400e"/>
+                  </linearGradient>
+                  <linearGradient id="gRedRib" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stop-color="#fb7185"/>
+                    <stop offset="50%" stop-color="#dc2626"/>
+                    <stop offset="100%" stop-color="#7f1d1d"/>
+                  </linearGradient>
+                </defs>
+                <!-- 상자 본체 -->
+                <rect x="9" y="30" width="66" height="46" rx="4" fill="url(#gGoldFront)"/>
+                <rect x="36" y="30" width="12" height="46" fill="url(#gRedRib)"/>
+                <rect x="9" y="48" width="66" height="9" fill="url(#gRedRib)" opacity="0.92"/>
+                <!-- 뚜껑 그룹 -->
+                <g class="gift-lid">
+                  <rect x="4" y="18" width="76" height="15" rx="3" fill="#d97706"/>
+                  <rect x="36" y="18" width="12" height="15" fill="url(#gRedRib)"/>
+                  <!-- 리본 매듭 -->
+                  <path d="M42 18 C30 4, 15 8, 21 18 Z" fill="url(#gRedRib)"/>
+                  <path d="M42 18 C54 4, 69 8, 63 18 Z" fill="url(#gRedRib)"/>
+                  <circle cx="42" cy="17" r="4.5" fill="#ef4444"/>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <!-- 1페이지 내리는 눈 Canvas -->
+          <canvas id="page1Snow"></canvas>
+
+          <!-- 1페이지 상단 타이틀 -->
+          <div class="absolute top-5 left-6 z-20 text-left pointer-events-none">
+            <div style="font-family: var(--font-en); color:#ffe7a8; text-shadow:0 3px 12px rgba(0,0,0,0.6);" class="text-xl sm:text-2xl md:text-3xl font-bold tracking-wide">
+              Merry Christmas
+            </div>
+            <div class="text-xs sm:text-sm text-blue-100/90 mt-0.5 drop-shadow">
+              승유가 보내는 따뜻한 겨울 카드
+            </div>
+          </div>
+
+          <!-- 다음 장으로 버튼 -->
+          <div class="absolute bottom-5 right-6 z-50">
+            <button class="nav-btn" onclick="goToPage(1)">
+              다음 장으로 &gt;
+            </button>
+          </div>
+          <div class="page-corner-hint"></div>
+        </div>
+
+        <!-- 1페이지 뒷면 -->
+        <div class="page-back">
+          <span>Warm Winter Wishes</span>
+        </div>
+      </section>
+
+      <!-- =========================================
+           PAGE 2: 부모님께 드리는 편지
+      ========================================== -->
+      <section class="page" id="page2">
+        <div class="page-front letter-bg">
+          <!-- 은은한 보케 조명 -->
+          <div class="bokeh" style="width:90px;height:90px;top:6%;left:6%;background:#ffd97d;"></div>
+          <div class="bokeh" style="width:110px;height:110px;bottom:8%;right:6%;background:#f4a261;animation-delay:1.2s;"></div>
+
+          <div class="letter-card">
+            <!-- 상단 호랑가시나무(Holly) 장식 -->
+            <div class="mb-3 sm:mb-5 flex items-center gap-2">
+              <svg viewBox="0 0 120 40" class="w-24 sm:w-28 h-auto">
+                <path d="M58 20 Q40 4 22 14 Q32 22 22 30 Q42 36 58 20 Z" fill="#2d6a4f"/>
+                <path d="M62 20 Q80 4 98 14 Q88 22 98 30 Q78 36 62 20 Z" fill="#2d6a4f"/>
+                <circle cx="60" cy="18" r="5" fill="#c1121f"/>
+                <circle cx="54" cy="24" r="4.5" fill="#a4161a"/>
+                <circle cx="66" cy="24" r="4.5" fill="#d90429"/>
+              </svg>
+            </div>
+
+            <div class="text-sm sm:text-base tracking-widest mb-3 sm:mb-5" style="color:#a45a3d; font-family:var(--font-en);">
+              TO. 사랑하는 부모님께
+            </div>
+
+            <!-- 요청하신 정확한 편지 문구 -->
+            <p class="leading-relaxed sm:leading-loose whitespace-pre-line text-xl sm:text-3xl md:text-[2.15rem]" style="color:#3e2415; text-shadow:0 1px 0 rgba(255,255,255,0.8);">안녕하세요 저 승유에요
+항상 감사하고 건강하세요
+사랑합니다 메리 크리스마스</p>
+
+            <!-- 하단 서명 느낌 -->
+            <div class="mt-5 sm:mt-8 pt-3 border-t border-amber-700/20 w-2/3 flex flex-col items-center gap-1">
+              <span class="text-base sm:text-xl text-rose-800">2026년 12월, 승유 올림 ❤️</span>
+            </div>
+          </div>
+
+          <!-- 네비게이션 버튼 -->
+          <div class="absolute bottom-5 left-6 right-6 flex justify-between items-center z-50">
+            <button class="nav-btn secondary" style="background:rgba(120,75,40,0.75); border-color:rgba(201,157,86,0.7);" onclick="goToPage(0)">
+              &lt; 이전 장
+            </button>
+            <button class="nav-btn" onclick="goToPage(2)">
+              다음 장으로 &gt;
+            </button>
+          </div>
+          <div class="page-corner-hint"></div>
+        </div>
+
+        <!-- 2페이지 뒷면 -->
+        <div class="page-back">
+          <span>With Love, Seungyu</span>
+        </div>
+      </section>
+
+      <!-- =========================================
+           PAGE 3: 아치형 마지막 장 (Merry Christmas)
+      ========================================== -->
+      <section class="page" id="page3">
+        <div class="page-front final-bg">
+          <!-- 아치형 창문 -->
+          <div class="arch-window">
+            <!-- 창문 안으로 내리는 눈 -->
+            <canvas id="page3Snow"></canvas>
+
+            <!-- 상단 작은 별 -->
+            <div class="text-2xl sm:text-3xl mb-3 z-10 drop-shadow-[0_0_12px_rgba(255,230,130,0.9)]">✨</div>
+
+            <!-- 둥글고 따뜻한 Merry Christmas -->
+            <div class="arch-title">
+              Merry<br/>Christmas
+            </div>
+
+            <div class="mt-4 sm:mt-5 px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-sm border border-amber-200/40 z-10" style="font-family:var(--font-en); color:#ffedc2;">
+              <span class="text-sm sm:text-base tracking-widest">Happy Holidays · The End</span>
+            </div>
+
+            <div class="mt-3 text-xs sm:text-sm text-blue-100/85 z-10">
+              행복하고 따뜻한 연말 보내세요 🎄
+            </div>
+          </div>
+
+          <!-- 이전/처음으로 버튼 -->
+          <div class="absolute bottom-5 left-6 right-6 flex justify-between items-center z-50">
+            <button class="nav-btn secondary" onclick="goToPage(1)">
+              &lt; 이전 장
+            </button>
+            <button class="nav-btn" onclick="goToPage(0)">
+              처음으로 ↺
+            </button>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- 하단 페이지 인디케이터 -->
+  <div class="dots" aria-label="페이지 이동">
+    <div class="dot active" onclick="goToPage(0)" title="1페이지"></div>
+    <div class="dot" onclick="goToPage(1)" title="2페이지"></div>
+    <div class="dot" onclick="goToPage(2)" title="3페이지"></div>
+  </div>
+
+  <script>
+    // =====================================================
+    // 1. 3D 책장 넘기기 로직
+    // =====================================================
+    let currentPage = 0; // 0: 1페이지, 1: 2페이지, 2: 3페이지
+    const page1 = document.getElementById('page1');
+    const page2 = document.getElementById('page2');
+    const dots = document.querySelectorAll('.dot');
+
+    function goToPage(index) {
+      currentPage = Math.max(0, Math.min(2, index));
+
+      // 첫 사용자 인터랙션 시 캐롤 자동 재생 시도
+      if (!audioStartedByUser) {
+        startMusic();
+      }
+
+      if (currentPage === 0) {
+        page1.classList.remove('flipped');
+        page2.classList.remove('flipped');
+      } else if (currentPage === 1) {
+        page1.classList.add('flipped');
+        page2.classList.remove('flipped');
+      } else if (currentPage === 2) {
+        page1.classList.add('flipped');
+        page2.classList.add('flipped');
+      }
+
+      dots.forEach((dot, i) => {
+        dot.classList.toggle('active', i === currentPage);
+      });
+    }
+
+    // 키보드 좌우 화살표 지원
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') goToPage(currentPage + 1);
+      if (e.key === 'ArrowLeft') goToPage(currentPage - 1);
+    });
+
+    // =====================================================
+    // 2. 밤하늘 별 생성 (Page 1)
+    // =====================================================
+    const starsLayer = document.getElementById('starsLayer');
+    for (let i = 0; i < 48; i++) {
+      const star = document.createElement('div');
+      star.className = 'star';
+      const size = Math.random() * 2.8 + 1.2;
+      star.style.width = `${size}px`;
+      star.style.height = `${size}px`;
+      star.style.top = `${Math.random() * 58}%`;
+      star.style.left = `${Math.random() * 100}%`;
+      star.style.setProperty('--dur', `${(Math.random() * 2.5 + 1.6).toFixed(2)}s`);
+      star.style.setProperty('--delay', `${(Math.random() * 2.5).toFixed(2)}s`);
+      starsLayer.appendChild(star);
+    }
+
+    // =====================================================
+    // 3. 눈 내리는 효과 (배경 + 1페이지 + 3페이지 아치)
+    // =====================================================
+    function createSnowSystem(canvasId, count, speedScale = 1) {
+      const canvas = document.getElementById(canvasId);
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      let flakes = [];
+
+      function resize() {
+        const rect = canvas.getBoundingClientRect();
+        canvas.width = rect.width || window.innerWidth;
+        canvas.height = rect.height || window.innerHeight;
+      }
+
+      function initFlakes() {
+        flakes = Array.from({ length: count }, () => ({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height,
+          r: Math.random() * 2.8 + 1.0,
+          vy: (Math.random() * 0.9 + 0.45) * speedScale,
+          vx: (Math.random() - 0.5) * 0.5,
+          alpha: Math.random() * 0.65 + 0.35
+        }));
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (const f of flakes) {
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha})`;
+          ctx.fill();
+
+          f.y += f.vy;
+          f.x += f.vx + Math.sin(f.y * 0.02) * 0.25;
+
+          if (f.y > canvas.height + 5) {
+            f.y = -6;
+            f.x = Math.random() * canvas.width;
+          }
+          if (f.x > canvas.width + 5) f.x = -5;
+          if (f.x < -5) f.x = canvas.width + 5;
+        }
+        requestAnimationFrame(draw);
+      }
+
+      resize();
+      initFlakes();
+      draw();
+      window.addEventListener('resize', resize);
+    }
+
+    // =====================================================
+    // 4. Web Audio API 캐롤 ("Jingle Bells" 오르골 느낌)
+    // =====================================================
+    let audioCtx = null;
+    let isPlaying = false;
+    let musicTimer = null;
+    let audioStartedByUser = false;
+    let noteIndex = 0;
+
+    const musicBtn = document.getElementById('musicToggle');
+    const musicLabel = document.getElementById('musicLabel');
+
+    // 음계 주파수
+    const N = {
+      C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00,
+      A4: 440.00, B4: 493.88, C5: 523.25, D5: 587.33, E5: 659.25,
+      F5: 698.46, G5: 783.99, R: 0
+    };
+
+    // 징글벨 멜로디 (음, 박자 길이)
+    const melody = [
+      [N.E5, 0.35], [N.E5, 0.35], [N.E5, 0.7],
+      [N.E5, 0.35], [N.E5, 0.35], [N.E5, 0.7],
+      [N.E5, 0.35], [N.G5, 0.35], [N.C5, 0.5], [N.D5, 0.2], [N.E5, 1.0],
+      [N.F5, 0.35], [N.F5, 0.35], [N.F5, 0.5], [N.F5, 0.2],
+      [N.F5, 0.35], [N.E5, 0.35], [N.E5, 0.35], [N.E5, 0.2],
+      [N.E5, 0.35], [N.D5, 0.35], [N.D5, 0.35], [N.E5, 0.35], [N.D5, 0.7], [N.G5, 0.7],
+
+      [N.E5, 0.35], [N.E5, 0.35], [N.E5, 0.7],
+      [N.E5, 0.35], [N.E5, 0.35], [N.E5, 0.7],
+      [N.E5, 0.35], [N.G5, 0.35], [N.C5, 0.5], [N.D5, 0.2], [N.E5, 1.0],
+      [N.F5, 0.35], [N.F5, 0.35], [N.F5, 0.5], [N.F5, 0.2],
+      [N.F5, 0.35], [N.E5, 0.35], [N.E5, 0.35], [N.E5, 0.2],
+      [N.G5, 0.35], [N.G5, 0.35], [N.F5, 0.35], [N.D5, 0.35], [N.C5, 1.1],
+      [N.R, 0.4]
+    ];
+
+    function playTone(freq, duration) {
+      if (!audioCtx || freq === 0) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const osc2 = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+
+      // 따뜻한 오르골/벨 음색
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      osc2.type = 'triangle';
+      osc2.frequency.setValueAtTime(freq * 2, now);
+
+      const gain2 = audioCtx.createGain();
+      gain2.gain.setValueAtTime(0.08, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.16, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration * 1.15);
+
+      osc.connect(gain);
+      osc2.connect(gain2);
+      gain2.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      osc.start(now);
+      osc2.start(now);
+      osc.stop(now + duration * 1.2);
+      osc2.stop(now + duration * 1.2);
+    }
+
+    function scheduleNextNote() {
+      if (!isPlaying) return;
+      const [freq, dur] = melody[noteIndex];
+      playTone(freq, dur);
+      noteIndex = (noteIndex + 1) % melody.length;
+      musicTimer = setTimeout(scheduleNextNote, dur * 680);
+    }
+
+    function startMusic() {
+      try {
+        if (!audioCtx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AudioContext();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        audioStartedByUser = true;
+        if (isPlaying) return;
+        isPlaying = true;
+        musicBtn.classList.add('playing');
+        musicLabel.textContent = '캐롤 재생 중';
+        scheduleNextNote();
+      } catch (err) {
+        console.error('Audio play error:', err);
+      }
+    }
+
+    function stopMusic() {
+      isPlaying = false;
+      clearTimeout(musicTimer);
+      musicBtn.classList.remove('playing');
+      musicLabel.textContent = '캐롤 켜기';
+    }
+
+    musicBtn.addEventListener('click', () => {
+      if (isPlaying) {
+        stopMusic();
+      } else {
+        startMusic();
+      }
+    });
+
+    // 페이지 로드 시 눈 효과 시작
+    window.addEventListener('load', () => {
+      createSnowSystem('bgSnowCanvas', 65, 0.9);
+      createSnowSystem('page1Snow', 55, 1.15);
+      createSnowSystem('page3Snow', 38, 0.85);
+      initRealisticTree();
+      initGiftBoxes();
+    });
+
+    // =====================================================
+    // 5. 고해상도 실사 전나무(노블 퍼) 트리 Canvas 렌더러
+    // =====================================================
+    function initRealisticTree() {
+      const canvas = document.getElementById('realisticTreeCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+
+      const W = 460;
+      const H = 560;
+      canvas.width = W;
+      canvas.height = H;
+
+      // 결정론적 난수 생성기 (깜빡임 없이 항상 풍성한 동일 형태 유지)
+      let seed = 20261225;
+      function rand() {
+        seed = (seed * 1664525 + 1013904223) % 4294967296;
+        return seed / 4294967296;
+      }
+
+      // 솔잎 가지 데이터 사전 생성
+      const needles = [];
+      const boughs = [];
+      const snowDust = [];
+      const baubles = [];
+      const bulbs = [];
+
+      const layers = 17;
+      for (let i = 0; i < layers; i++) {
+        const t = i / (layers - 1); // 0: 꼭대기, 1: 맨 아래
+        const y = 78 + t * 392;
+        const maxWidth = 18 + Math.pow(t, 0.92) * 188;
+        const branchCount = Math.floor(4 + t * 11);
+
+        for (let b = 0; b < branchCount; b++) {
+          const bt = branchCount === 1 ? 0.5 : b / (branchCount - 1);
+          const x = W / 2 + (bt - 0.5) * 2 * maxWidth * (0.86 + rand() * 0.24);
+          const droop = 10 + t * 22 + rand() * 14;
+          const bLen = 18 + t * 34 + rand() * 16;
+          const angle = Math.atan2(y + droop - (y - 16), x - W / 2) + (rand() - 0.5) * 0.25;
+
+          // 입체 음영: 안쪽/아래쪽은 짙고, 바깥쪽/위쪽은 밝게
+          const shade = Math.min(1, Math.max(0, 0.25 + (1 - Math.abs(bt - 0.5) * 1.4) * 0.25 + rand() * 0.4));
+          boughs.push({
+            cx: W / 2 + (x - W / 2) * 0.35,
+            cy: y - 10 + rand() * 8,
+            x,
+            y: y + droop * 0.6,
+            len: bLen,
+            angle,
+            shade,
+            t
+          });
+
+          // 수백~수천 개의 미세 솔잎 결 생성
+          const nCount = Math.floor(14 + t * 14);
+          for (let n = 0; n < nCount; n++) {
+            const nt = n / nCount;
+            const px = (W / 2 + (x - W / 2) * 0.22) * (1 - nt) + x * nt + (rand() - 0.5) * 8;
+            const py = (y - 10) * (1 - nt) + (y + droop * 0.65) * nt + (rand() - 0.5) * 7;
+            const nLen = 8 + rand() * 13 + t * 6;
+            const spread = (rand() - 0.5) * 1.8;
+            const nAngle = angle + spread;
+            const lightFactor = 0.2 + nt * 0.55 + (1 - t) * 0.15 + rand() * 0.2;
+            const r = Math.floor(10 + lightFactor * 36);
+            const g = Math.floor(42 + lightFactor * 105);
+            const bCol = Math.floor(24 + lightFactor * 52);
+
+            needles.push({
+              x: px,
+              y: py,
+              ex: px + Math.cos(nAngle) * nLen,
+              ey: py + Math.sin(nAngle) * nLen,
+              color: `rgb(${r},${g},${bCol})`,
+              w: 1.0 + rand() * 1.2
+            });
+          }
+
+          // 가지 끝에 자연스럽게 내려앉은 하얀 눈가루
+          if (rand() < 0.72) {
+            snowDust.push({
+              x: x + (rand() - 0.5) * 10,
+              y: y + droop * 0.42 - 2 + (rand() - 0.5) * 4,
+              rx: 6 + rand() * 12 + t * 5,
+              ry: 2.5 + rand() * 3.8,
+              alpha: 0.45 + rand() * 0.4
+            });
+          }
+        }
+      }
+
+      // 유광 유리 오너먼트(레드/골드/실버) 배치
+      const ornamentColors = [
+        { light: '#ffc2c2', mid: '#dc2626', dark: '#540606' },
+        { light: '#fff9d6', mid: '#eab308', dark: '#6b4300' },
+        { light: '#ffffff', mid: '#cbd5e1', dark: '#475569' }
+      ];
+      for (let i = 0; i < 28; i++) {
+        const t = 0.14 + Math.pow(rand(), 0.78) * 0.82;
+        const y = 92 + t * 372;
+        const span = 14 + Math.pow(t, 0.92) * 162;
+        const x = W / 2 + (rand() - 0.5) * 2 * span;
+        const r = 6.5 + t * 5.8 + rand() * 2.5;
+        baubles.push({
+          x, y, r,
+          palette: ornamentColors[i % ornamentColors.length]
+        });
+      }
+
+      // 웜화이트 페어리 라이트(전구) 배치
+      for (let i = 0; i < 68; i++) {
+        const t = 0.06 + Math.pow(rand(), 0.82) * 0.9;
+        const y = 84 + t * 384;
+        const span = 12 + Math.pow(t, 0.92) * 176;
+        const x = W / 2 + (rand() - 0.5) * 2 * span;
+        bulbs.push({
+          x, y,
+          r: 1.8 + rand() * 1.9,
+          phase: rand() * Math.PI * 2,
+          speed: 0.03 + rand() * 0.045,
+          hue: rand() > 0.25 ? '255, 232, 165' : '255, 200, 120'
+        });
+      }
+
+      // 정적 레이어 오프스크린 캔버스에 한 번 그려서 성능 최적화
+      const treeLayer = document.createElement('canvas');
+      treeLayer.width = W;
+      treeLayer.height = H;
+      const tctx = treeLayer.getContext('2d');
+
+      // 트리 뒤 따뜻한 후광
+      const halo = tctx.createRadialGradient(W / 2, H * 0.56, 20, W / 2, H * 0.56, 210);
+      halo.addColorStop(0, 'rgba(255, 224, 140, 0.36)');
+      halo.addColorStop(0.55, 'rgba(255, 195, 95, 0.10)');
+      halo.addColorStop(1, 'rgba(255, 195, 95, 0)');
+      tctx.fillStyle = halo;
+      tctx.fillRect(0, 0, W, H);
+
+      // 바닥 그림자
+      const shadow = tctx.createRadialGradient(W / 2, 514, 15, W / 2, 514, 130);
+      shadow.addColorStop(0, 'rgba(10, 22, 42, 0.42)');
+      shadow.addColorStop(1, 'rgba(10, 22, 42, 0)');
+      tctx.fillStyle = shadow;
+      tctx.beginPath();
+      tctx.ellipse(W / 2, 514, 135, 22, 0, 0, Math.PI * 2);
+      tctx.fill();
+
+      // 실제 나무 밑둥 (질감 있는 껍질)
+      const trunkGrad = tctx.createLinearGradient(W / 2 - 26, 0, W / 2 + 26, 0);
+      trunkGrad.addColorStop(0, '#231309');
+      trunkGrad.addColorStop(0.35, '#59341d');
+      trunkGrad.addColorStop(0.65, '#422514');
+      trunkGrad.addColorStop(1, '#1a0d06');
+      tctx.fillStyle = trunkGrad;
+      tctx.beginPath();
+      tctx.roundRect(W / 2 - 23, 456, 46, 62, 6);
+      tctx.fill();
+
+      // 내부 어두운 깊이감 볼륨 (배경 솔가지 실루엣)
+      const coreGrad = tctx.createLinearGradient(0, 75, 0, 480);
+      coreGrad.addColorStop(0, '#0b2d1b');
+      coreGrad.addColorStop(1, '#04140c');
+      tctx.fillStyle = coreGrad;
+      tctx.beginPath();
+      tctx.moveTo(W / 2, 62);
+      tctx.bezierCurveTo(W / 2 - 70, 210, W / 2 - 140, 355, W / 2 - 188, 468);
+      tctx.quadraticCurveTo(W / 2, 496, W / 2 + 188, 468);
+      tctx.bezierCurveTo(W / 2 + 140, 355, W / 2 + 70, 210, W / 2, 62);
+      tctx.fill();
+
+      // 수천 개의 솔잎 결 그리기
+      tctx.lineCap = 'round';
+      for (const n of needles) {
+        tctx.strokeStyle = n.color;
+        tctx.lineWidth = n.w;
+        tctx.beginPath();
+        tctx.moveTo(n.x, n.y);
+        tctx.lineTo(n.ex, n.ey);
+        tctx.stroke();
+      }
+
+      // 가지 끝의 자연스러운 눈가루
+      for (const s of snowDust) {
+        const sg = tctx.createRadialGradient(s.x, s.y, 1, s.x, s.y, s.rx);
+        sg.addColorStop(0, `rgba(255, 255, 255, ${s.alpha})`);
+        sg.addColorStop(1, 'rgba(225, 240, 255, 0)');
+        tctx.fillStyle = sg;
+        tctx.beginPath();
+        tctx.ellipse(s.x, s.y, s.rx, s.ry, 0, 0, Math.PI * 2);
+        tctx.fill();
+      }
+
+      // 금색 가랜드(틴셀) 곡선
+      tctx.strokeStyle = 'rgba(247, 213, 124, 0.8)';
+      tctx.lineWidth = 3.2;
+      tctx.shadowColor = 'rgba(255, 224, 130, 0.55)';
+      tctx.shadowBlur = 8;
+      const garlands = [
+        [192, 165, 232, 192, 272, 162],
+        [152, 248, 234, 286, 314, 242],
+        [116, 336, 234, 384, 348, 330],
+        [82, 424, 236, 476, 384, 418]
+      ];
+      for (const [x1, y1, cx, cy, x2, y2] of garlands) {
+        tctx.beginPath();
+        tctx.moveTo(x1, y1);
+        tctx.quadraticCurveTo(cx, cy, x2, y2);
+        tctx.stroke();
+      }
+      tctx.shadowBlur = 0;
+
+      // 입체 유리 오너먼트 그리기
+      for (const b of baubles) {
+        // 걸이 고리
+        tctx.fillStyle = '#d4af37';
+        tctx.fillRect(b.x - 2.5, b.y - b.r - 3, 5, 4);
+
+        const bg = tctx.createRadialGradient(
+          b.x - b.r * 0.32, b.y - b.r * 0.32, b.r * 0.1,
+          b.x, b.y, b.r
+        );
+        bg.addColorStop(0, b.palette.light);
+        bg.addColorStop(0.42, b.palette.mid);
+        bg.addColorStop(1, b.palette.dark);
+        tctx.fillStyle = bg;
+        tctx.beginPath();
+        tctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        tctx.fill();
+
+        // 유리 반사 하이라이트
+        tctx.fillStyle = 'rgba(255,255,255,0.65)';
+        tctx.beginPath();
+        tctx.ellipse(b.x - b.r * 0.32, b.y - b.r * 0.34, b.r * 0.24, b.r * 0.14, -0.6, 0, Math.PI * 2);
+        tctx.fill();
+      }
+
+      // 반짝이는 전구 + 꼭대기 별 애니메이션 루프
+      let tick = 0;
+      function drawFrame() {
+        tick++;
+        ctx.clearRect(0, 0, W, H);
+        ctx.drawImage(treeLayer, 0, 0);
+
+        // 웜화이트 전구 반짝임
+        for (const l of bulbs) {
+          const glow = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(tick * l.speed + l.phase));
+          const rad = l.r * (3.2 + glow * 2.2);
+          const lg = ctx.createRadialGradient(l.x, l.y, 0.5, l.x, l.y, rad);
+          lg.addColorStop(0, `rgba(255, 255, 240, ${glow})`);
+          lg.addColorStop(0.35, `rgba(${l.hue}, ${glow * 0.65})`);
+          lg.addColorStop(1, `rgba(${l.hue}, 0)`);
+          ctx.fillStyle = lg;
+          ctx.beginPath();
+          ctx.arc(l.x, l.y, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 꼭대기 입체 별 장식
+        const starPulse = 0.92 + 0.14 * Math.sin(tick * 0.045);
+        ctx.save();
+        ctx.translate(W / 2, 54);
+        ctx.scale(starPulse, starPulse);
+
+        const sg = ctx.createRadialGradient(0, 0, 2, 0, 0, 48);
+        sg.addColorStop(0, 'rgba(255, 250, 205, 0.95)');
+        sg.addColorStop(0.45, 'rgba(255, 214, 102, 0.42)');
+        sg.addColorStop(1, 'rgba(255, 200, 80, 0)');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.arc(0, 0, 48, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 5각 입체 별
+        const starFill = ctx.createRadialGradient(-4, -5, 2, 0, 0, 28);
+        starFill.addColorStop(0, '#ffffff');
+        starFill.addColorStop(0.45, '#ffe57f');
+        starFill.addColorStop(1, '#d97706');
+        ctx.fillStyle = starFill;
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const ang = (i * Math.PI) / 5 - Math.PI / 2;
+          const rad = i % 2 === 0 ? 28 : 12;
+          if (i === 0) ctx.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+          else ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        requestAnimationFrame(drawFrame);
+      }
+      drawFrame();
+    }
+
+    // =====================================================
+    // 6. 선물 상자 인터랙션 (뚜껑 열기, 파티클, 효과음)
+    // =====================================================
+    function playGiftSound(isOpening) {
+      try {
+        if (!audioCtx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AudioContext();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        const notes = isOpening ? [523.25, 659.25, 783.99, 1046.5] : [659.25, 440];
+        notes.forEach((freq, idx) => {
+          const now = audioCtx.currentTime + idx * 0.065;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.exponentialRampToValueAtTime(0.14, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.3);
+        });
+      } catch (err) {
+        console.error('Gift sound error:', err);
+      }
+    }
+
+    function spawnGiftParticles(box) {
+      const icons = ['✨', '❤️', '⭐', '🎉', '💛'];
+      for (let i = 0; i < 10; i++) {
+        const p = document.createElement('span');
+        p.className = 'gift-particle';
+        p.textContent = icons[Math.floor(Math.random() * icons.length)];
+        const tx = (Math.random() - 0.5) * 90;
+        const ty = -48 - Math.random() * 58;
+        const rot = `${(Math.random() - 0.5) * 90}deg`;
+        p.style.setProperty('--tx', `${tx}px`);
+        p.style.setProperty('--ty', `${ty}px`);
+        p.style.setProperty('--rot', rot);
+        box.appendChild(p);
+        setTimeout(() => p.remove(), 1200);
+      }
+    }
+
+    function initGiftBoxes() {
+      const boxes = document.querySelectorAll('.gift-box');
+      boxes.forEach((box) => {
+        const toggleGift = (e) => {
+          e.stopPropagation();
+          const willOpen = !box.classList.contains('open');
+          box.classList.toggle('open', willOpen);
+          playGiftSound(willOpen);
+          if (willOpen) {
+            spawnGiftParticles(box);
+          }
+        };
+        box.addEventListener('click', toggleGift);
+        box.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleGift(e);
+          }
+        });
+      });
+    }
+  </script>
+</body>
+</html>
