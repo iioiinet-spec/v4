@@ -1,0 +1,1415 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>고라니 상황 시뮬레이터 (생동감 업그레이드)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px;
+      font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+      background: #0d121a;
+      color: #eef2f7;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 21px;
+      letter-spacing: -0.3px;
+    }
+    .subtitle {
+      margin: 0;
+      font-size: 12.5px;
+      color: #9aa6b8;
+      text-align: center;
+    }
+    .dim-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: #17202e;
+      border: 1px solid #2b384d;
+      max-width: 960px;
+    }
+    .dim-label {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #93c5fd;
+    }
+    button {
+      padding: 7px 11px;
+      border: 1px solid #2e3a4d;
+      border-radius: 8px;
+      background: #1e2736;
+      color: #eef2f7;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    button:hover {
+      background: #2a374b;
+      border-color: #4c607d;
+    }
+    button:active {
+      transform: scale(0.97);
+    }
+    button.dim-btn.active {
+      background: #2563eb;
+      border-color: #60a5fa;
+      color: #ffffff;
+      box-shadow: 0 0 12px rgba(59, 130, 246, 0.45);
+    }
+    button.dim-btn[data-dim="2D"].active {
+      background: #15803d;
+      border-color: #4ade80;
+      box-shadow: 0 0 12px rgba(34, 197, 94, 0.45);
+    }
+    button.dim-btn[data-dim="4D"].active {
+      background: #7e22ce;
+      border-color: #d8b4fe;
+      box-shadow: 0 0 12px rgba(168, 85, 247, 0.5);
+    }
+    button.dim-btn[data-dim="0D"].active {
+      background: #0f766e;
+      border-color: #5eead4;
+      box-shadow: 0 0 12px rgba(20, 184, 166, 0.45);
+    }
+    button.reset-btn {
+      background: #332226;
+      border-color: #6b3842;
+      color: #ffb8c2;
+    }
+    button.reset-btn:hover {
+      background: #472b31;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 7px;
+      max-width: 960px;
+    }
+    .stage-wrap {
+      position: relative;
+      width: 920px;
+      max-width: 95vw;
+      height: 450px;
+      border: 2px solid #2c384b;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+      background: #0b1120;
+    }
+    #glCanvas, #canvas2D {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 920px;
+      max-width: 95vw;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: #1a2230;
+      border: 1px solid #2a3649;
+      font-size: 13.5px;
+      gap: 10px;
+    }
+    .status-badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 12px;
+      background: #1f4d36;
+      color: #8ef5be;
+      white-space: nowrap;
+    }
+    .status-badge.ko {
+      background: #541f28;
+      color: #ff9aa8;
+    }
+    .hint {
+      font-size: 11.5px;
+      color: #8895a8;
+      text-align: center;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <h1>🦌 고라니 상황 시뮬레이터 (생동감 업그레이드)</h1>
+  <p class="subtitle"><strong>WASD / 방향키</strong>로 상하좌우 이동, 3D 모드에서 <strong>Shift / E</strong>로 점프, <strong>Space</strong>로 발사·투하·닫기·급돌진을 실행하세요.</p>
+
+  <div class="dim-bar" role="group" aria-label="차원 다중 선택">
+    <span class="dim-label">차원 선택(복수 가능):</span>
+    <button id="dim-0D" class="dim-btn" data-dim="0D" onclick="toggleDimension('0D')">0D 점</button>
+    <button id="dim-2D" class="dim-btn" data-dim="2D" onclick="toggleDimension('2D')">2D 캔버스</button>
+    <button id="dim-3D" class="dim-btn active" data-dim="3D" onclick="toggleDimension('3D')">3D WebGL</button>
+    <button id="dim-4D" class="dim-btn" data-dim="4D" onclick="toggleDimension('4D')">4D 초공간</button>
+    <button onclick="setOnlyDim('2D')">2D만</button>
+    <button onclick="setOnlyDim('3D')">3D만</button>
+    <button onclick="setAllDimensions(true)">전체 ON</button>
+  </div>
+
+  <div class="controls">
+    <button onclick="triggerEvent('car')">1. 차에 치이기</button>
+    <button onclick="triggerEvent('plane')">2. 비행기에 치이기</button>
+    <button onclick="triggerEvent('gorani')">3. 고라니에 치이기</button>
+    <button onclick="triggerEvent('teacher')">4. 선생님에게 치이기</button>
+    <button onclick="triggerEvent('fall')">5. 낙사</button>
+    <button onclick="triggerEvent('drown')">6. 익사</button>
+    <button onclick="triggerEvent('firing')">7. 총살</button>
+    <button onclick="triggerEvent('assassination')">8. 암살</button>
+    <button onclick="triggerEvent('conscription')">9. 징용</button>
+    <button onclick="triggerEvent('portal')">0. 포탈 잘리기</button>
+    <button onclick="triggerEvent('bombing')">B. 폭격</button>
+    <button class="reset-btn" onclick="resetSim()">R. 초기화</button>
+  </div>
+
+  <div class="stage-wrap" id="stageWrap">
+    <canvas id="glCanvas" width="920" height="450"></canvas>
+    <canvas id="canvas2D" width="920" height="450"></canvas>
+  </div>
+
+  <div class="status-bar">
+    <div id="statusText">상태 [3D]: 대기 중 — 상황을 선택해 주세요.</div>
+    <span id="statusBadge" class="status-badge">조종 가능</span>
+  </div>
+  <div class="hint">조종: [WASD / 방향키] 상하좌우 · [Shift / E] 3D 점프 · [Space] 발사/투하/닫기/급돌진 | 차원: [Z] 0D · [X] 2D · [C] 3D · [V] 4D | [R] 리셋</div>
+
+  <script type="module">
+    import * as THREE from "three";
+
+    const stageWrap = document.getElementById("stageWrap");
+    const glCanvas = document.getElementById("glCanvas");
+    const canvas2D = document.getElementById("canvas2D");
+    const ctx2d = canvas2D.getContext("2d");
+    const statusText = document.getElementById("statusText");
+    const statusBadge = document.getElementById("statusBadge");
+
+    const GROUND_Y_2D = 340;
+    const keys = new Set();
+
+    // ---------------------------------------------------------
+    // 1. 3D (Three.js) & 4D 수학 엔진 초기화
+    // ---------------------------------------------------------
+    const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, alpha: true });
+    renderer.setSize(920, 450, false);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1120);
+    scene.fog = new THREE.FogExp2(0x0b1120, 0.018);
+
+    const camera = new THREE.PerspectiveCamera(48, 920 / 450, 0.1, 120);
+    let camYaw = 0.22;
+    let camPitch = 0.28;
+    let camDist = 13.5;
+
+    function updateCamera() {
+      camera.position.x = Math.sin(camYaw) * Math.cos(camPitch) * camDist;
+      camera.position.y = 2.2 + Math.sin(camPitch) * camDist;
+      camera.position.z = Math.cos(camYaw) * Math.cos(camPitch) * camDist;
+      camera.lookAt(0, 1.1, 0);
+    }
+    updateCamera();
+
+    let isDragging = false;
+    let prevMouse = { x: 0, y: 0 };
+    stageWrap.addEventListener("mousedown", (e) => {
+      isDragging = true;
+      prevMouse = { x: e.clientX, y: e.clientY };
+    });
+    window.addEventListener("mouseup", () => { isDragging = false; });
+    window.addEventListener("mousemove", (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - prevMouse.x;
+      const dy = e.clientY - prevMouse.y;
+      prevMouse = { x: e.clientX, y: e.clientY };
+      camYaw -= dx * 0.008;
+      camPitch = Math.max(0.05, Math.min(1.15, camPitch + dy * 0.008));
+      updateCamera();
+    });
+
+    scene.add(new THREE.AmbientLight(0xdbeafe, 0.95));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
+    dirLight.position.set(6, 12, 8);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    const floorGroup = new THREE.Group();
+    const groundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 40),
+      new THREE.MeshStandardMaterial({ color: 0x162438, roughness: 0.85 })
+    );
+    groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.receiveShadow = true;
+    floorGroup.add(groundMesh);
+
+    const gridHelper = new THREE.GridHelper(32, 32, 0x38bdf8, 0x1e293b);
+    gridHelper.position.y = 0.01;
+    floorGroup.add(gridHelper);
+    scene.add(floorGroup);
+
+    function create3DGorani(bodyHex = 0x9a5b34, bellyHex = 0xe2c2a3) {
+      const group = new THREE.Group();
+      const bodyMat = new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.65 });
+      const bellyMat = new THREE.MeshStandardMaterial({ color: bellyHex, roughness: 0.7 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.8 });
+
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.75, 0.72), bodyMat);
+      torso.position.set(0, 0.9, 0);
+      group.add(torso);
+
+      const belly = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.25, 0.62), bellyMat);
+      belly.position.set(0.05, 0.56, 0);
+      group.add(belly);
+
+      const neck = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.65, 0.45), bodyMat);
+      neck.position.set(0.75, 1.35, 0);
+      neck.rotation.z = -0.35;
+      group.add(neck);
+
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.48, 0.48), bodyMat);
+      head.position.set(1.05, 1.65, 0);
+      group.add(head);
+
+      const tuskMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+      [-0.14, 0.14].forEach((tz) => {
+        const tusk = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.26, 8), tuskMat);
+        tusk.position.set(1.36, 1.4, tz);
+        tusk.rotation.z = Math.PI + 0.2;
+        group.add(tusk);
+      });
+
+      const legGeo = new THREE.BoxGeometry(0.18, 0.6, 0.18);
+      const legs = [];
+      [[-0.6, -0.22], [-0.6, 0.22], [0.6, -0.22], [0.6, 0.22]].forEach(([lx, lz]) => {
+        const leg = new THREE.Mesh(legGeo, darkMat);
+        leg.position.set(lx, 0.3, lz);
+        group.add(leg);
+        legs.push(leg);
+      });
+      group.userData.legs = legs;
+      return group;
+    }
+
+    const hero3D = create3DGorani(0xa46238, 0xe8cbb0);
+    scene.add(hero3D);
+
+    const heroShadowRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 0.72, 24),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.45 })
+    );
+    heroShadowRing.rotation.x = -Math.PI / 2;
+    heroShadowRing.position.y = 0.03;
+    scene.add(heroShadowRing);
+
+    const actorShadowRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.55, 0.88, 24),
+      new THREE.MeshBasicMaterial({ color: 0xf97316, side: THREE.DoubleSide, transparent: true, opacity: 0.65 })
+    );
+    actorShadowRing.rotation.x = -Math.PI / 2;
+    actorShadowRing.position.y = 0.04;
+    scene.add(actorShadowRing);
+
+    const props3DGroup = new THREE.Group();
+    scene.add(props3DGroup);
+
+    const car3D = new THREE.Group();
+    const carBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.85, 1.4), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+    carBody.position.y = 0.65;
+    const carCabin = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.65, 1.25), new THREE.MeshStandardMaterial({ color: 0x93c5fd }));
+    carCabin.position.set(-0.15, 1.35, 0);
+    car3D.add(carBody, carCabin);
+
+    const plane3D = new THREE.Group();
+    const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 3.6, 16), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+    fuselage.rotation.z = Math.PI / 2;
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.12, 4.4), new THREE.MeshStandardMaterial({ color: 0x3b82f6 }));
+    plane3D.add(fuselage, wing);
+
+    const rivalGorani3D = create3DGorani(0x6d3c20, 0xf3dec8);
+    rivalGorani3D.rotation.y = Math.PI;
+
+    const teacher3D = new THREE.Group();
+    const tBody = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.3, 0.5), new THREE.MeshStandardMaterial({ color: 0x2563eb }));
+    tBody.position.y = 1.1;
+    const tHead = new THREE.Mesh(new THREE.SphereGeometry(0.35, 16, 16), new THREE.MeshStandardMaterial({ color: 0xfbd3b5 }));
+    tHead.position.y = 2.15;
+    const book = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.65, 0.08), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
+    book.position.set(-0.5, 1.3, 0.25);
+    teacher3D.add(tBody, tHead, book);
+
+    const shooter3D = new THREE.Group();
+    const sBody = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.3, 0.5), new THREE.MeshStandardMaterial({ color: 0x374151 }));
+    sBody.position.y = 1.1;
+    const sGun = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 0.14), new THREE.MeshStandardMaterial({ color: 0x111827 }));
+    sGun.position.set(0.65, 1.35, 0);
+    shooter3D.add(sBody, sGun);
+
+    const bulletMesh3D = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xfde047 })
+    );
+    bulletMesh3D.visible = false;
+    scene.add(bulletMesh3D);
+
+    const assassin3D = new THREE.Group();
+    const aBody = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.35, 0.48), new THREE.MeshStandardMaterial({ color: 0x18181b }));
+    aBody.position.y = 1.1;
+    const aBlade = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.75, 6), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8 }));
+    aBlade.position.set(-0.65, 1.35, 0);
+    aBlade.rotation.z = Math.PI / 2;
+    assassin3D.add(aBody, aBlade);
+
+    const daggerMesh3D = new THREE.Mesh(
+      new THREE.ConeGeometry(0.11, 0.75, 6),
+      new THREE.MeshStandardMaterial({ color: 0xe879f9, metalness: 0.7 })
+    );
+    daggerMesh3D.rotation.z = Math.PI / 2;
+    daggerMesh3D.visible = false;
+    scene.add(daggerMesh3D);
+
+    const guard3D = new THREE.Group();
+    const gBody = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.3, 0.5), new THREE.MeshStandardMaterial({ color: 0x4b5563 }));
+    gBody.position.y = 1.1;
+    const gNotice = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.6, 0.08), new THREE.MeshStandardMaterial({ color: 0xfef08a }));
+    gNotice.position.set(-0.5, 1.25, 0.2);
+    guard3D.add(gBody, gNotice);
+
+    const portal3D = new THREE.Mesh(
+      new THREE.TorusGeometry(1.25, 0.16, 16, 48),
+      new THREE.MeshStandardMaterial({ color: 0xe879f9, emissive: 0x9333ea, emissiveIntensity: 0.9 })
+    );
+
+    const bomber3D = new THREE.Group();
+    const bHull = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.55, 1.2), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+    const bWing = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 5.2), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+    bomber3D.add(bHull, bWing);
+
+    const bomb3D = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.9, 12), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+    const water3D = new THREE.Mesh(new THREE.BoxGeometry(10, 4, 8), new THREE.MeshStandardMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.5 }));
+    const cliffPit3D = new THREE.Mesh(new THREE.BoxGeometry(12, 6, 8), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+    cliffPit3D.position.set(3.5, -3.05, 0);
+
+    const fx3DGroup = new THREE.Group();
+    scene.add(fx3DGroup);
+
+    // 4D 테서랙트(초입방체) 16정점 / 32변
+    const tesseractVerts4D = [];
+    for (let i = 0; i < 16; i++) {
+      tesseractVerts4D.push([(i & 1) ? 1 : -1, (i & 2) ? 1 : -1, (i & 4) ? 1 : -1, (i & 8) ? 1 : -1]);
+    }
+    const tesseractEdges = [];
+    for (let i = 0; i < 16; i++) {
+      for (let j = i + 1; j < 16; j++) {
+        const xor = i ^ j;
+        if ((xor & (xor - 1)) === 0) tesseractEdges.push([i, j]);
+      }
+    }
+    function rotate4D([x, y, z, w], aXW, aYW, aZW) {
+      let nx = x * Math.cos(aXW) - w * Math.sin(aXW);
+      let nw = x * Math.sin(aXW) + w * Math.cos(aXW);
+      x = nx; w = nw;
+      let ny = y * Math.cos(aYW) - w * Math.sin(aYW);
+      nw = y * Math.sin(aYW) + w * Math.cos(aYW);
+      y = ny; w = nw;
+      let nz = z * Math.cos(aZW) - w * Math.sin(aZW);
+      nw = z * Math.sin(aZW) + w * Math.cos(aZW);
+      z = nz; w = nw;
+      return [x, y, z, w];
+    }
+    function project4Dto3D(v4, scale = 1.35, d4 = 3.0) {
+      const [x, y, z, w] = v4;
+      const factor = d4 / Math.max(0.8, d4 - w);
+      return new THREE.Vector3(x * factor * scale, y * factor * scale, z * factor * scale);
+    }
+
+    const edgeGeo = new THREE.BufferGeometry();
+    edgeGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(tesseractEdges.length * 2 * 3), 3));
+    const hyperWire4D = new THREE.LineSegments(
+      edgeGeo,
+      new THREE.LineBasicMaterial({ color: 0xe879f9, transparent: true, opacity: 0.9 })
+    );
+    scene.add(hyperWire4D);
+
+    // ---------------------------------------------------------
+    // 2. 시뮬레이션 상태 및 생동감 변수
+    // ---------------------------------------------------------
+    const activeDims = new Set(["3D"]);
+
+    const state = {
+      mode: "idle",
+      time: 0,
+      ko: false,
+      message: "대기 중 — 상황을 선택해 주세요.",
+      shake: 0,
+      particles2D: [],
+      projectiles2D: [],
+      actor3D: {
+        x: -4.5,
+        y: 0,
+        z: 0,
+        vy: 0,
+        baseY: 0,
+        tiltZ: 0,
+        bankX: 0
+      },
+      hero2D: { x: 460, y: GROUND_Y_2D, vy: 0, angle: 0, alpha: 1, sliced: false, rearOffset: 0 },
+      car2DX: 120,
+      plane2DX: 140, plane2DY: 145,
+      rival2DX: 760,
+      teacher2DX: 760,
+      cliff2DX: 530,
+      water2DLevel: GROUND_Y_2D + 20,
+      shooter2DX: 140,
+      fired2D: false,
+      assassin2DX: 760, assassin2DAlpha: 0.85,
+      dagger2DThrown: false, dagger2DX: 740, dagger2DY: GROUND_Y_2D - 36,
+      conscript2DStep: 0,
+      guard2DX: 660,
+      portal2DX: 500, portal2DY: GROUND_Y_2D - 35, portal2DRadius: 48, portal2DClosing: false,
+      bomber2DX: 180, bomber2DY: 85,
+      bomb2DDropped: false, bomb2DX: 180, bomb2DY: 105, bomb2DVy: 0,
+
+      hero3D: { x: 0, y: 0, z: 0, vy: 0, roll: 0, sliced: false },
+      water3DY: -1.4,
+      fired3D: false,
+      bullet3D: { active: false, x: 0, y: 0, z: 0 },
+      dagger3D: { active: false, x: 0, y: 0, z: 0 },
+      conscript3DStep: 0,
+      portal3DScale: 1,
+      bomb3D: { dropped: false, x: 0, y: 0, z: 0, vy: 0 }
+    };
+
+    function syncDimUI() {
+      ["0D", "2D", "3D", "4D"].forEach((d) => {
+        const btn = document.getElementById("dim-" + d);
+        if (btn) btn.classList.toggle("active", activeDims.has(d));
+      });
+      const list = ["0D", "2D", "3D", "4D"].filter((d) => activeDims.has(d)).join("+");
+      statusText.textContent = `상태 [${list}]: ${state.message}`;
+    }
+
+    window.toggleDimension = function (dim) {
+      if (activeDims.has(dim)) {
+        if (activeDims.size > 1) activeDims.delete(dim);
+      } else {
+        activeDims.add(dim);
+      }
+      syncDimUI();
+    };
+
+    window.setOnlyDim = function (dim) {
+      activeDims.clear();
+      activeDims.add(dim);
+      syncDimUI();
+    };
+
+    window.setAllDimensions = function (on) {
+      activeDims.clear();
+      if (on) ["0D", "2D", "3D", "4D"].forEach((d) => activeDims.add(d));
+      else activeDims.add("3D");
+      syncDimUI();
+    };
+
+    function updateStatus(msg, isKo) {
+      state.message = msg;
+      state.ko = isKo;
+      syncDimUI();
+      statusBadge.textContent = isKo ? "판정: OUT" : "조종 중";
+      statusBadge.className = isKo ? "status-badge ko" : "status-badge";
+    }
+
+    function clearFx3D() {
+      while (fx3DGroup.children.length > 0) {
+        const c = fx3DGroup.children[0];
+        c.geometry.dispose();
+        c.material.dispose();
+        fx3DGroup.remove(c);
+      }
+    }
+
+    function spawnShockwave3D(worldX, worldZ, colorHex = 0x38bdf8) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.2, 0.42, 28),
+        new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(worldX, 0.05, worldZ);
+      ring.userData = { scale: 1, life: 22 };
+      fx3DGroup.add(ring);
+    }
+
+    function spawnParticles2D(x, y, color, count = 20, speed = 5.5) {
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+        const spd = (0.4 + Math.random() * 0.85) * speed;
+        state.particles2D.push({
+          x, y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd - 2.4,
+          life: 36 + Math.floor(Math.random() * 20),
+          maxLife: 56,
+          color,
+          size: 3 + Math.random() * 4.5
+        });
+      }
+    }
+
+    function spawnBurst3D(worldX, worldY, worldZ = 0, colorHex = 0xfacc15, count = 22) {
+      const geo = new THREE.SphereGeometry(0.12, 8, 8);
+      for (let i = 0; i < count; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(worldX, worldY, worldZ + (Math.random() - 0.5) * 0.6);
+        const theta = Math.random() * Math.PI * 2;
+        const spd = 0.05 + Math.random() * 0.16;
+        m.userData = {
+          vx: Math.cos(theta) * spd,
+          vy: 0.08 + Math.random() * 0.16,
+          vz: Math.sin(theta) * spd,
+          life: 38
+        };
+        fx3DGroup.add(m);
+      }
+    }
+
+    function rebuildProps3D() {
+      while (props3DGroup.children.length > 0) {
+        props3DGroup.remove(props3DGroup.children[0]);
+      }
+      bulletMesh3D.visible = false;
+      daggerMesh3D.visible = false;
+
+      if (state.mode === "car") props3DGroup.add(car3D);
+      else if (state.mode === "plane") props3DGroup.add(plane3D);
+      else if (state.mode === "gorani") props3DGroup.add(rivalGorani3D);
+      else if (state.mode === "teacher") props3DGroup.add(teacher3D);
+      else if (state.mode === "firing") props3DGroup.add(shooter3D);
+      else if (state.mode === "assassination") props3DGroup.add(assassin3D);
+      else if (state.mode === "conscription") props3DGroup.add(guard3D);
+      else if (state.mode === "portal") props3DGroup.add(portal3D);
+      else if (state.mode === "bombing") props3DGroup.add(bomber3D, bomb3D);
+      else if (state.mode === "drown") props3DGroup.add(water3D);
+      else if (state.mode === "fall") props3DGroup.add(cliffPit3D);
+    }
+
+    window.resetSim = function () {
+      state.mode = "idle";
+      state.time = 0;
+      state.ko = false;
+      state.shake = 0;
+      state.particles2D = [];
+      state.projectiles2D = [];
+      clearFx3D();
+
+      state.actor3D = { x: -4.5, y: 0, z: 0, vy: 0, baseY: 0, tiltZ: 0, bankX: 0 };
+      state.hero2D = { x: 460, y: GROUND_Y_2D, vy: 0, angle: 0, alpha: 1, sliced: false, rearOffset: 0 };
+      state.car2DX = 120;
+      state.plane2DX = 140; state.plane2DY = 145;
+      state.rival2DX = 760;
+      state.teacher2DX = 760;
+      state.water2DLevel = GROUND_Y_2D + 20;
+      state.shooter2DX = 140;
+      state.fired2D = false;
+      state.assassin2DX = 760; state.assassin2DAlpha = 0.85;
+      state.dagger2DThrown = false; state.dagger2DX = 740; state.dagger2DY = GROUND_Y_2D - 36;
+      state.conscript2DStep = 0;
+      state.guard2DX = 660;
+      state.portal2DX = 500; state.portal2DY = GROUND_Y_2D - 35; state.portal2DRadius = 48; state.portal2DClosing = false;
+      state.bomber2DX = 180; state.bomber2DY = 85;
+      state.bomb2DDropped = false; state.bomb2DX = 180; state.bomb2DY = 105; state.bomb2DVy = 0;
+
+      state.hero3D = { x: 0, y: 0, z: 0, vy: 0, roll: 0, sliced: false };
+      state.water3DY = -1.4;
+      state.fired3D = false;
+      state.bullet3D = { active: false, x: 0, y: 0, z: 0 };
+      state.dagger3D = { active: false, x: 0, y: 0, z: 0 };
+      state.conscript3DStep = 0;
+      state.portal3DScale = 1;
+      state.bomb3D = { dropped: false, x: 0, y: 0, z: 0, vy: 0 };
+
+      hero3D.scale.set(1, 1, 1);
+      rebuildProps3D();
+      updateStatus("대기 중 — 상황을 선택해 주세요.", false);
+      statusBadge.textContent = "대기 중";
+      statusBadge.className = "status-badge";
+    };
+
+    window.triggerEvent = function (mode) {
+      resetSim();
+      state.mode = mode;
+
+      if (mode === "car") {
+        state.hero2D.x = 560; state.hero3D.x = 1.8;
+        state.actor3D = { x: -4.5, y: 0, z: 0, vy: 0, baseY: 0, tiltZ: 0, bankX: 0 };
+        updateStatus("3D 차량: [WASD/방향키] 상하좌우, [Shift/E] 점프, [Space] 급돌진", false);
+      } else if (mode === "plane") {
+        state.hero2D.x = 560; state.hero2D.y = 145; state.plane2DY = 145;
+        state.hero3D.x = 1.8; state.hero3D.y = 2.3;
+        state.actor3D = { x: -4.5, y: 2.3, z: 0, vy: 0, baseY: 2.3, tiltZ: 0, bankX: 0 };
+        updateStatus("3D 비행기: [WASD/방향키] 상하좌우, [Shift/E] 점프, [Space] 급돌진", false);
+      } else if (mode === "gorani") {
+        state.hero2D.x = 380; state.hero3D.x = -1.4;
+        state.actor3D = { x: 4.5, y: 0, z: 0, vy: 0, baseY: 0, tiltZ: 0, bankX: 0 };
+        updateStatus("3D 상대 고라니: [WASD/방향키] 상하좌우, [Shift/E] 점프, [Space] 돌진", false);
+      } else if (mode === "teacher") {
+        state.hero2D.x = 380; state.hero3D.x = -1.4;
+        state.actor3D = { x: 4.5, y: 0, z: 0, vy: 0, baseY: 0, tiltZ: 0, bankX: 0 };
+        updateStatus("3D 선생님: [WASD/방향키] 상하좌우, [Shift/E] 점프, [Space] 돌진", false);
+      } else if (mode === "fall") {
+        state.hero2D.x = 525; state.hero2D.y = GROUND_Y_2D - 120;
+        state.hero3D.x = 2.2;
+        state.actor3D = { x: 2.2, y: 0, z: 0, vy: 0, baseY: 0, tiltZ: 0, bankX: 0 };
+        updateStatus("3D 절벽: [WASD/방향키] 상하좌우 이동, [Shift/E] 점프, [Space] 추락", false);
+      } else if (mode === "drown") {
+        state.hero2D.x = 460; state.hero2D.y = GROUND_Y_2D - 25;
+        state.hero3D.x = 0; state.hero3D.y = -0.3; state.water3DY = -1.5;
+        state.actor3D = { x: 0, y: -1.5, z: 0, vy: 0, baseY: -1.5, tiltZ: 0, bankX: 0 };
+        updateStatus("3D 수위: [WASD/방향키] 이동, [Shift/E] 점프, [Space] 수몰", false);
+      } else if (mode === "firing") {
+        state.hero2D.x = 640; state.hero3D.x = 2.8;
+        state.actor3D = { x: -4.5, y: 0, z: 0, vy: 0, baseY: 0, tiltZ: 0, bankX: 0 };
+        updateStatus("3D 사수: [WASD/방향키] 이동, [Shift/E] 점프, [Space] 발사!", false);
+      } else if (mode === "assassination") {
+        state.hero2D.x = 420; state.hero3D.x = -0.8;
+        state.actor3D = { x: 4.5, y: 0, z: 0, vy: 0, baseY: 0, tiltZ: 0, bankX: 0 };
+        updateStatus("3D 암살자: [WASD/방향키] 이동, [Shift/E] 점프, [Space] 단검 투척!", false);
+      } else if (mode === "conscription") {
+        state.hero2D.x = 420; state.hero3D.x = -0.8;
+        state.actor3D = { x: 3.8, y: 0, z: 0, vy: 0, baseY: 0, tiltZ: 0, bankX: 0 };
+        updateStatus("3D 징용관: [WASD/방향키] 이동, [Shift/E] 점프, [Space] 차출!", false);
+      } else if (mode === "portal") {
+        state.hero2D.x = 430; state.hero3D.x = -0.9;
+        state.actor3D = { x: 0.6, y: 1.3, z: 0, vy: 0, baseY: 1.3, tiltZ: 0, bankX: 0 };
+        updateStatus("3D 포탈: [WASD/방향키] 이동, [Shift/E] 점프, [Space] 닫기!", false);
+      } else if (mode === "bombing") {
+        state.hero2D.x = 460; state.hero3D.x = 0;
+        state.actor3D = { x: -4.5, y: 4.2, z: 0, vy: 0, baseY: 4.2, tiltZ: 0, bankX: 0 };
+        updateStatus("3D 폭격기: [WASD/방향키] 이동, [Shift/E] 점프, [Space] 폭탄 투하!", false);
+      }
+      rebuildProps3D();
+    };
+
+    function triggerJump3D() {
+      if (state.ko || state.mode === "idle") return;
+      if (!activeDims.has("3D")) return;
+      if (state.actor3D.y <= state.actor3D.baseY + 0.05 || state.actor3D.vy < 0.05) {
+        state.actor3D.vy = 0.23;
+        spawnShockwave3D(state.actor3D.x, state.actor3D.z, 0x38bdf8);
+      }
+    }
+
+    function triggerActionKey() {
+      if (state.ko || state.mode === "idle") return;
+      const a = state.actor3D;
+
+      if (state.mode === "car") {
+        a.x = state.hero3D.x - 2.0; a.z = state.hero3D.z;
+        spawnShockwave3D(a.x, a.z, 0xef4444);
+        state.car2DX = state.hero2D.x - 42;
+      } else if (state.mode === "plane") {
+        a.x = state.hero3D.x - 2.4; a.y = state.hero3D.y; a.z = state.hero3D.z;
+        spawnShockwave3D(a.x, a.z, 0x60a5fa);
+        state.plane2DX = state.hero2D.x - 50; state.plane2DY = state.hero2D.y;
+      } else if (state.mode === "gorani") {
+        a.x = state.hero3D.x + 1.6; a.y = state.hero3D.y; a.z = state.hero3D.z;
+        spawnShockwave3D(a.x, a.z, 0xd6b89c);
+        state.rival2DX = state.hero2D.x + 52;
+      } else if (state.mode === "teacher") {
+        a.x = state.hero3D.x + 1.3; a.y = state.hero3D.y; a.z = state.hero3D.z;
+        spawnShockwave3D(a.x, a.z, 0xfacc15);
+        state.teacher2DX = state.hero2D.x + 48;
+      } else if (state.mode === "fall") {
+        state.hero3D.x = 2.0;
+        state.hero2D.x = state.cliff2DX + 20;
+      } else if (state.mode === "drown") {
+        a.y = 1.8;
+        state.water3DY = 1.8;
+        state.water2DLevel = GROUND_Y_2D - 65;
+      } else if (state.mode === "firing" && !state.bullet3D.active) {
+        state.fired3D = true; state.fired2D = true;
+        state.bullet3D = { active: true, x: a.x + 1.2, y: a.y + 1.35, z: a.z };
+        bulletMesh3D.visible = true;
+        state.projectiles2D.push({ x: state.shooter2DX + 44, y: GROUND_Y_2D - 41, vx: 18 });
+        spawnBurst3D(a.x + 1.2, a.y + 1.35, a.z, 0xfbbf24, 12);
+        spawnParticles2D(state.shooter2DX + 44, GROUND_Y_2D - 41, "#fbbf24", 10, 4);
+      } else if (state.mode === "assassination" && !state.dagger3D.active) {
+        state.dagger3D = { active: true, x: a.x - 0.6, y: a.y + 1.35, z: a.z };
+        daggerMesh3D.visible = true;
+        state.dagger2DThrown = true; state.dagger2DX = state.assassin2DX - 24; state.dagger2DY = GROUND_Y_2D - 36;
+      } else if (state.mode === "conscription") {
+        state.conscript3DStep = 1; state.conscript2DStep = 1;
+        a.x = state.hero3D.x + 1.4; a.z = state.hero3D.z;
+        state.guard2DX = state.hero2D.x + 45;
+      } else if (state.mode === "portal") {
+        state.portal2DClosing = true;
+      } else if (state.mode === "bombing" && !state.bomb3D.dropped) {
+        state.bomb3D = { dropped: true, x: a.x, y: a.y - 0.3, z: a.z, vy: -0.04 };
+        state.bomb2DDropped = true; state.bomb2DX = state.bomber2DX; state.bomb2DY = state.bomber2DY + 15; state.bomb2DVy = 2;
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 3. 3D 상하좌우 + 점프 + 생동감 모션 업데이트
+    // ---------------------------------------------------------
+    function handlePlayerControls() {
+      if (state.ko || state.mode === "idle") {
+        state.actor3D.tiltZ *= 0.85;
+        state.actor3D.bankX *= 0.85;
+        return;
+      }
+      const left = keys.has("ArrowLeft") || keys.has("a");
+      const right = keys.has("ArrowRight") || keys.has("d");
+      const up = keys.has("ArrowUp") || keys.has("w");
+      const down = keys.has("ArrowDown") || keys.has("s");
+      const dx = (right ? 1 : 0) - (left ? 1 : 0);
+      const dz = (down ? 1 : 0) - (up ? 1 : 0);
+
+      const a = state.actor3D;
+      a.x = Math.max(-9, Math.min(9, a.x + dx * 0.145));
+      a.z = Math.max(-4.5, Math.min(4.5, a.z + dz * 0.125));
+      a.tiltZ += (-dx * 0.14 - a.tiltZ) * 0.22;
+      a.bankX += (dz * 0.16 - a.bankX) * 0.22;
+
+      state.car2DX = Math.max(-80, Math.min(860, state.car2DX + dx * 7.5));
+      state.rival2DX = Math.max(60, Math.min(880, state.rival2DX + dx * 7));
+      state.teacher2DX = Math.max(60, Math.min(880, state.teacher2DX + dx * 6.5));
+      state.shooter2DX = Math.max(60, Math.min(520, state.shooter2DX + dx * 6));
+      state.assassin2DX = Math.max(480, Math.min(880, state.assassin2DX + dx * 6));
+      state.guard2DX = Math.max(120, Math.min(860, state.guard2DX + dx * 6.5));
+      state.portal2DX = Math.max(300, Math.min(700, state.portal2DX + dx * 5.5));
+      state.bomber2DX = Math.max(80, Math.min(840, state.bomber2DX + dx * 7.5));
+      if (state.mode === "plane") {
+        state.plane2DX = Math.max(-80, Math.min(860, state.plane2DX + dx * 8));
+        state.plane2DY = Math.max(55, Math.min(310, state.plane2DY + dz * 6));
+      }
+      if (state.mode === "fall") {
+        state.hero3D.x = Math.max(-4, Math.min(5, state.hero3D.x + dx * 0.1));
+        state.hero3D.z = Math.max(-3.5, Math.min(3.5, state.hero3D.z + dz * 0.1));
+        state.hero2D.x = Math.max(240, Math.min(720, state.hero2D.x + dx * 5));
+      }
+      if (state.mode === "drown") {
+        state.water3DY = Math.max(-2.5, Math.min(2.2, state.water3DY - dz * 0.05));
+        state.water2DLevel = Math.max(GROUND_Y_2D - 95, Math.min(GROUND_Y_2D + 60, state.water2DLevel + dz * 2.5));
+      }
+
+      if (a.y > a.baseY || a.vy !== 0) {
+        a.vy -= 0.014;
+        a.y += a.vy;
+        if (a.y <= a.baseY) {
+          a.y = a.baseY;
+          a.vy = 0;
+          spawnShockwave3D(a.x, a.z, 0x94a3b8);
+        }
+      }
+    }
+
+    function updateSim() {
+      state.time++;
+      if (state.shake > 0) state.shake *= 0.88;
+      handlePlayerControls();
+
+      const a = state.actor3D;
+      const h3 = state.hero3D;
+      const h2 = state.hero2D;
+
+      if (!state.ko && state.mode !== "idle") {
+        h3.z = Math.sin(state.time * 0.04) * 0.65;
+      }
+
+      if (state.mode === "car" && !state.ko) {
+        if (Math.abs((a.x + 1.2) - h3.x) < 1.5 && Math.abs(a.z - h3.z) < 1.1 && Math.abs(a.y - h3.y) < 1.1) {
+          state.ko = true; state.shake = 18;
+          h3.vy = 0.16; h3.roll = 1.45;
+          h2.vy = -8; h2.angle = 1.35;
+          spawnShockwave3D(h3.x, h3.z, 0xfacc15);
+          spawnBurst3D(h3.x, h3.y + 1.0, h3.z, 0xfacc15, 24);
+          spawnParticles2D(h2.x, h2.y - 20, "#facc15", 22, 7);
+          updateStatus("차에 치임! 3D 차량 충돌!", true);
+        }
+      } else if (state.mode === "plane" && !state.ko) {
+        if (Math.abs((a.x + 1.5) - h3.x) < 1.8 && Math.abs(a.z - h3.z) < 1.6 && Math.abs(a.y - h3.y) < 1.2) {
+          state.ko = true; state.shake = 20;
+          h3.vy = -0.08; h3.roll = -1.35;
+          h2.vy = 6; h2.angle = -1.2;
+          spawnShockwave3D(h3.x, h3.z, 0x60a5fa);
+          spawnBurst3D(h3.x, h3.y + 0.5, h3.z, 0xe2e8f0, 26);
+          spawnParticles2D(h2.x, h2.y - 15, "#e2e8f0", 24, 8);
+          updateStatus("비행기에 치임! 3D 항공기 충돌!", true);
+        }
+      } else if (state.mode === "gorani" && !state.ko) {
+        if (Math.abs(a.x - h3.x) < 1.4 && Math.abs(a.z - h3.z) < 1.0 && Math.abs(a.y - h3.y) < 1.1) {
+          state.ko = true; state.shake = 15;
+          h3.vy = 0.14; h3.roll = 1.45;
+          h2.vy = -7; h2.angle = 1.45;
+          spawnShockwave3D(h3.x, h3.z, 0xd6b89c);
+          spawnBurst3D(h3.x, h3.y + 1.0, h3.z, 0xd6b89c, 22);
+          spawnParticles2D(h2.x + 10, h2.y - 20, "#d6b89c", 20, 6);
+          updateStatus("고라니에 치임! 3D 박치기 명중!", true);
+        }
+      } else if (state.mode === "teacher" && !state.ko) {
+        if (Math.abs(a.x - h3.x) < 1.3 && Math.abs(a.z - h3.z) < 1.0 && Math.abs(a.y - h3.y) < 1.3) {
+          state.ko = true; state.shake = 14;
+          h3.vy = 0.12; h3.roll = 1.25;
+          h2.vy = -6; h2.angle = 1.25;
+          spawnShockwave3D(h3.x, h3.z, 0xfde047);
+          spawnBurst3D(h3.x, h3.y + 1.1, h3.z, 0xfde047, 20);
+          spawnParticles2D(h2.x + 8, h2.y - 22, "#fde047", 18, 5);
+          updateStatus("선생님에게 치임! 3D 출석부 어택 명중!", true);
+        }
+      } else if (state.mode === "fall" && !state.ko) {
+        if (h3.x > 1.6) {
+          h3.vy -= 0.012; h3.y += h3.vy; h3.roll += 0.09;
+        }
+        if (h2.x > state.cliff2DX + 12) {
+          h2.vy += 0.55; h2.y += h2.vy; h2.angle += 0.08;
+        }
+        if (h3.y <= -4.8 || h2.y >= canvas2D.height - 26) {
+          h3.y = -4.8; h3.vy = 0;
+          h2.y = canvas2D.height - 26; h2.angle = Math.PI / 2;
+          state.ko = true; state.shake = 16;
+          spawnBurst3D(h3.x, h3.y + 0.5, h3.z, 0x94a3b8, 22);
+          spawnParticles2D(h2.x, h2.y, "#94a3b8", 22, 6);
+          updateStatus("낙사! 절벽 아래 협곡으로 추락했습니다.", true);
+        }
+      } else if (state.mode === "drown" && !state.ko) {
+        if (state.water3DY > -1.35 || state.water2DLevel < GROUND_Y_2D - 45) {
+          h3.y = state.water3DY + 0.2;
+          h3.roll = Math.sin(state.time * 0.12) * 0.25;
+          h2.y += 0.85;
+          h2.angle = Math.sin(state.time * 0.12) * 0.25;
+          if (state.time % 14 === 0) {
+            spawnBurst3D(h3.x, h3.y + 0.4, h3.z, 0x7dd3fc, 4);
+            spawnParticles2D(h2.x + 15, h2.y - 25, "#e0f2fe", 3, 2);
+          }
+          if (state.water3DY > 1.4 || h2.y > state.water2DLevel + 35) {
+            state.ko = true; h3.roll = 1.5; h2.angle = 1.5; h2.alpha = 0.55;
+            updateStatus("익사! 깊은 물속으로 수몰되었습니다.", true);
+          }
+        }
+      } else if (state.mode === "firing" && !state.ko) {
+        if (state.bullet3D.active) {
+          state.bullet3D.x += 0.36;
+          bulletMesh3D.position.set(state.bullet3D.x, state.bullet3D.y, state.bullet3D.z);
+          if (Math.abs(state.bullet3D.x - h3.x) < 0.95 && Math.abs(state.bullet3D.z - h3.z) < 0.85 && Math.abs(state.bullet3D.y - (h3.y + 1.1)) < 1.05) {
+            state.bullet3D.active = false;
+            bulletMesh3D.visible = false;
+            state.ko = true; state.shake = 16;
+            h3.vy = 0.12; h3.roll = 1.4;
+            h2.angle = 1.4; h2.vy = -5;
+            spawnShockwave3D(h3.x, h3.z, 0xef4444);
+            spawnBurst3D(h3.x, h3.y + 1.1, h3.z, 0xef4444, 24);
+            spawnParticles2D(h2.x - 10, h2.y - 22, "#f87171", 22, 6);
+            updateStatus("총살! 3D 사격 명중!", true);
+          } else if (state.bullet3D.x > 11) {
+            state.bullet3D.active = false;
+            bulletMesh3D.visible = false;
+            state.fired3D = false; state.fired2D = false;
+            state.projectiles2D = [];
+            updateStatus("빗나감! [WASD/방향키/Shift]로 조준 후 다시 [Space]를 누르세요.", false);
+          }
+        }
+      } else if (state.mode === "assassination" && !state.ko) {
+        if (state.dagger3D.active) {
+          state.dagger3D.x -= 0.34;
+          daggerMesh3D.position.set(state.dagger3D.x, state.dagger3D.y, state.dagger3D.z);
+          daggerMesh3D.rotation.x += 0.35;
+          if (Math.abs(state.dagger3D.x - h3.x) < 0.95 && Math.abs(state.dagger3D.z - h3.z) < 0.85 && Math.abs(state.dagger3D.y - (h3.y + 1.1)) < 1.05) {
+            state.dagger3D.active = false;
+            daggerMesh3D.visible = false;
+            state.dagger2DThrown = false;
+            state.ko = true; state.shake = 15;
+            h3.vy = 0.12; h3.roll = 1.35;
+            h2.angle = 1.35; h2.vy = -5;
+            spawnShockwave3D(h3.x, h3.z, 0xc084fc);
+            spawnBurst3D(h3.x, h3.y + 1.1, h3.z, 0xc084fc, 22);
+            spawnParticles2D(h2.x + 12, h2.y - 24, "#c084fc", 20, 6);
+            updateStatus("암살! 3D 단검 명중!", true);
+          } else if (state.dagger3D.x < -11) {
+            state.dagger3D.active = false;
+            daggerMesh3D.visible = false;
+            state.dagger2DThrown = false;
+            updateStatus("빗나감! [WASD/방향키/Shift]로 조준 후 다시 [Space]를 누르세요.", false);
+          }
+        }
+      } else if (state.mode === "conscription" && !state.ko) {
+        if (state.conscript3DStep === 1) {
+          h3.x += 0.085; a.x += 0.085;
+          h2.x += 4.2; state.guard2DX += 4.2;
+          if (h3.x >= 4.2 || h2.x >= 740) {
+            state.conscript3DStep = 2; state.conscript2DStep = 2;
+            state.ko = true; h3.roll = 0.8; h2.angle = 0.8;
+            spawnBurst3D(h3.x, h3.y + 1.0, h3.z, 0xfde047, 20);
+            spawnParticles2D(h2.x, h2.y - 20, "#fde047", 18, 5);
+            updateStatus("징용 완료! 작업장에 투입되었습니다.", true);
+          }
+        }
+      } else if (state.mode === "portal" && !state.ko) {
+        if (state.portal2DClosing) {
+          state.portal2DRadius -= 2.2;
+          state.portal3DScale = Math.max(0.05, state.portal3DScale - 0.055);
+          const hit3D = Math.abs(a.x - h3.x) < 1.3 && Math.abs(a.z - h3.z) < 1.1 && Math.abs(a.y - (h3.y + 1.1)) < 1.4 && state.portal3DScale <= 0.35;
+          const hit2D = Math.abs(state.portal2DX - h2.x) < 55 && state.portal2DRadius <= 14;
+          if ((hit3D || hit2D) && !h3.sliced) {
+            h3.sliced = true; h2.sliced = true;
+            state.ko = true; state.shake = 18;
+            hero3D.scale.set(0.55, 1, 1);
+            spawnShockwave3D(a.x, a.z, 0xe879f9);
+            spawnBurst3D(a.x, a.y, a.z, 0xe879f9, 28);
+            spawnParticles2D(state.portal2DX, h2.y - 22, "#e879f9", 26, 7);
+            updateStatus("포탈 잘리기! 닫힌 포탈에 몸이 잘렸습니다.", true);
+          } else if (state.portal2DRadius <= 2 || state.portal3DScale <= 0.06) {
+            state.portal2DClosing = false;
+            state.portal2DRadius = 48;
+            state.portal3DScale = 1;
+            updateStatus("포탈 재개방! [WASD/방향키/Shift]로 맞춘 뒤 [Space]를 누르세요.", false);
+          }
+          if (h2.sliced) h2.rearOffset += 2.2;
+        }
+      } else if (state.mode === "bombing" && !state.ko) {
+        if (state.bomb3D.dropped) {
+          state.bomb3D.vy -= 0.013;
+          state.bomb3D.y += state.bomb3D.vy;
+          state.bomb2DVy += 0.5;
+          state.bomb2DY += state.bomb2DVy;
+          if (state.bomb3D.y <= 0.3 || state.bomb2DY >= GROUND_Y_2D) {
+            const hit = Math.abs(state.bomb3D.x - h3.x) < 1.55 && Math.abs(state.bomb3D.z - h3.z) < 1.45 && Math.abs(0.3 - h3.y) < 1.35;
+            state.bomb3D.dropped = false; state.bomb2DDropped = false;
+            state.bomb2DY = state.bomber2DY + 15; state.bomb2DVy = 0;
+            spawnShockwave3D(state.bomb3D.x, state.bomb3D.z, hit ? 0xf97316 : 0x94a3b8);
+            if (hit) {
+              state.ko = true; state.shake = 26;
+              h3.roll = 1.5; h3.vy = 0.18;
+              h2.angle = 1.5; h2.vy = -9;
+              spawnBurst3D(h3.x, h3.y + 0.8, h3.z, 0xf97316, 36);
+              spawnParticles2D(h2.x, h2.y - 10, "#fb923c", 34, 9);
+              updateStatus("폭격! 3D 폭탄 직격!", true);
+            } else {
+              spawnBurst3D(state.bomb3D.x, 0.2, state.bomb3D.z, 0x94a3b8, 14);
+              updateStatus("빗나감! [WASD/방향키/Shift]로 조준 후 다시 [Space]를 누르세요.", false);
+            }
+          }
+        }
+      }
+
+      if (state.ko && !["drown", "fall", "conscription", "portal"].includes(state.mode)) {
+        h3.vy -= 0.012; h3.y += h3.vy;
+        if (h3.y < 0) { h3.y = 0; h3.vy = 0; }
+        h2.vy += 0.55; h2.y += h2.vy;
+        if (h2.y >= GROUND_Y_2D) { h2.y = GROUND_Y_2D; h2.vy = 0; }
+      }
+
+      for (let i = fx3DGroup.children.length - 1; i >= 0; i--) {
+        const m = fx3DGroup.children[i];
+        if (m.userData.scale !== undefined) {
+          m.userData.scale += 0.16;
+          m.scale.setScalar(m.userData.scale);
+          m.material.opacity = Math.max(0, m.userData.life / 22);
+          m.userData.life--;
+          if (m.userData.life <= 0) {
+            m.geometry.dispose(); m.material.dispose(); fx3DGroup.remove(m);
+          }
+          continue;
+        }
+        m.position.x += m.userData.vx;
+        m.position.y += m.userData.vy;
+        m.position.z += m.userData.vz;
+        m.userData.vy -= 0.005;
+        m.userData.life--;
+        if (m.userData.life <= 0) {
+          m.geometry.dispose(); m.material.dispose(); fx3DGroup.remove(m);
+        }
+      }
+
+      for (let i = state.particles2D.length - 1; i >= 0; i--) {
+        const p = state.particles2D[i];
+        p.x += p.vx; p.y += p.vy; p.vy += 0.22; p.life--;
+        if (p.life <= 0) state.particles2D.splice(i, 1);
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 4. 2D 드로잉 & 3D/4D/0D/2D 렌더 루프
+    // ---------------------------------------------------------
+    function drawGorani2D(x, y, opts = {}) {
+      const {
+        angle = 0, alpha = 1, color = "#8c583a", belly = "#d6b89c",
+        label = "", flip = false, sliced = false, rearOffset = 0
+      } = opts;
+
+      ctx2d.save();
+      ctx2d.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx2d.translate(x, y);
+      ctx2d.rotate(angle);
+      ctx2d.scale(flip ? -1 : 1, 1);
+
+      if (!sliced) {
+        ctx2d.strokeStyle = "#4a2e1d"; ctx2d.lineWidth = 4; ctx2d.lineCap = "round";
+        [-18, -8, 10, 20].forEach((lx, idx) => {
+          const swing = state.ko ? 0 : Math.sin(state.time * 0.25 + idx) * 4;
+          ctx2d.beginPath(); ctx2d.moveTo(lx, -10); ctx2d.lineTo(lx + swing, 0); ctx2d.stroke();
+        });
+        ctx2d.fillStyle = color; ctx2d.beginPath(); ctx2d.ellipse(0, -18, 28, 13, 0, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.fillStyle = belly; ctx2d.beginPath(); ctx2d.ellipse(2, -14, 18, 7, 0, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.fillStyle = color; ctx2d.beginPath(); ctx2d.ellipse(24, -30, 13, 9, -0.35, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.beginPath(); ctx2d.ellipse(20, -40, 4, 8, -0.5, 0, Math.PI * 2); ctx2d.ellipse(27, -40, 4, 8, 0.2, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.fillStyle = "#ffffff"; ctx2d.beginPath(); ctx2d.moveTo(32, -25); ctx2d.lineTo(35, -18); ctx2d.lineTo(30, -24); ctx2d.closePath(); ctx2d.fill();
+      } else {
+        ctx2d.save();
+        ctx2d.translate(-14 - rearOffset, 0);
+        ctx2d.strokeStyle = "#4a2e1d"; ctx2d.lineWidth = 4;
+        ctx2d.beginPath(); ctx2d.moveTo(-6, -10); ctx2d.lineTo(-6, 0); ctx2d.moveTo(4, -10); ctx2d.lineTo(4, 0); ctx2d.stroke();
+        ctx2d.fillStyle = color; ctx2d.beginPath(); ctx2d.ellipse(0, -18, 13, 13, 0, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.restore();
+
+        ctx2d.strokeStyle = "#4a2e1d"; ctx2d.lineWidth = 4;
+        ctx2d.beginPath(); ctx2d.moveTo(12, -10); ctx2d.lineTo(12, 0); ctx2d.moveTo(22, -10); ctx2d.lineTo(22, 0); ctx2d.stroke();
+        ctx2d.fillStyle = color; ctx2d.beginPath(); ctx2d.ellipse(14, -18, 15, 13, 0, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.fillStyle = belly; ctx2d.beginPath(); ctx2d.ellipse(14, -14, 10, 7, 0, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.fillStyle = color; ctx2d.beginPath(); ctx2d.ellipse(26, -30, 13, 9, -0.35, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.beginPath(); ctx2d.ellipse(22, -40, 4, 8, -0.5, 0, Math.PI * 2); ctx2d.ellipse(29, -40, 4, 8, 0.2, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.strokeStyle = "#a855f7"; ctx2d.lineWidth = 2.5;
+        ctx2d.beginPath(); ctx2d.moveTo(1, -31); ctx2d.lineTo(1, -5); ctx2d.stroke();
+      }
+
+      if (state.ko && alpha > 0.2 && label !== "고라니") {
+        ctx2d.strokeStyle = "#111"; ctx2d.lineWidth = 2;
+        ctx2d.beginPath(); ctx2d.moveTo(25, -34); ctx2d.lineTo(29, -30); ctx2d.moveTo(29, -34); ctx2d.lineTo(25, -30); ctx2d.stroke();
+      } else {
+        ctx2d.fillStyle = "#111"; ctx2d.beginPath(); ctx2d.arc(27, -32, 2.3, 0, Math.PI * 2); ctx2d.fill();
+      }
+
+      if (label) {
+        ctx2d.scale(flip ? -1 : 1, 1);
+        ctx2d.fillStyle = "#fff"; ctx2d.font = "bold 12px sans-serif"; ctx2d.textAlign = "center";
+        ctx2d.fillText(label, 0, -52);
+      }
+      ctx2d.restore();
+    }
+
+    function renderPure2D() {
+      ctx2d.save();
+      if (state.shake > 0.3) {
+        ctx2d.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+      }
+
+      const skyGrad = ctx2d.createLinearGradient(0, 0, 0, GROUND_Y_2D);
+      if (state.mode === "drown") {
+        skyGrad.addColorStop(0, "#4ea8de"); skyGrad.addColorStop(1, "#90e0ef");
+      } else if (state.mode === "assassination" || state.mode === "portal") {
+        skyGrad.addColorStop(0, "#1e1b4b"); skyGrad.addColorStop(1, "#312e81");
+      } else if (state.mode === "bombing" || state.mode === "firing") {
+        skyGrad.addColorStop(0, "#475569"); skyGrad.addColorStop(1, "#94a3b8");
+      } else {
+        skyGrad.addColorStop(0, "#60a5fa"); skyGrad.addColorStop(1, "#bae6fd");
+      }
+      ctx2d.fillStyle = skyGrad;
+      ctx2d.fillRect(0, 0, canvas2D.width, GROUND_Y_2D);
+
+      if (state.mode === "fall") {
+        ctx2d.fillStyle = "#4d7c0f";
+        ctx2d.fillRect(0, GROUND_Y_2D - 120, state.cliff2DX, canvas2D.height - (GROUND_Y_2D - 120));
+        ctx2d.fillStyle = "#78350f";
+        ctx2d.fillRect(0, GROUND_Y_2D - 102, state.cliff2DX, canvas2D.height - (GROUND_Y_2D - 102));
+        ctx2d.fillStyle = "#1e293b";
+        ctx2d.fillRect(state.cliff2DX, canvas2D.height - 26, canvas2D.width - state.cliff2DX, 26);
+      } else if (state.mode === "drown") {
+        ctx2d.fillStyle = "#65a30d";
+        ctx2d.fillRect(0, GROUND_Y_2D, 240, canvas2D.height - GROUND_Y_2D);
+        ctx2d.fillRect(680, GROUND_Y_2D, 240, canvas2D.height - GROUND_Y_2D);
+        ctx2d.fillStyle = "#334155";
+        ctx2d.fillRect(240, GROUND_Y_2D + 20, 440, canvas2D.height - (GROUND_Y_2D + 20));
+      } else if (state.mode === "conscription") {
+        ctx2d.fillStyle = "#78716c";
+        ctx2d.fillRect(0, GROUND_Y_2D, canvas2D.width, canvas2D.height - GROUND_Y_2D);
+        ctx2d.fillStyle = "#57534e";
+        ctx2d.fillRect(720, GROUND_Y_2D - 85, 160, 85);
+        ctx2d.fillStyle = "#fef08a"; ctx2d.font = "bold 13px sans-serif";
+        ctx2d.fillText("징용 작업장", 760, GROUND_Y_2D - 52);
+      } else {
+        ctx2d.fillStyle = state.mode === "assassination" || state.mode === "portal" ? "#1e293b" : "#4ade80";
+        ctx2d.fillRect(0, GROUND_Y_2D, canvas2D.width, canvas2D.height - GROUND_Y_2D);
+        if (state.mode === "car") {
+          ctx2d.fillStyle = "#334155";
+          ctx2d.fillRect(0, GROUND_Y_2D - 8, canvas2D.width, 48);
+        }
+      }
+
+      if (state.mode === "portal" && state.portal2DRadius > 1) {
+        ctx2d.save();
+        ctx2d.translate(state.portal2DX, state.portal2DY);
+        ctx2d.strokeStyle = "#e879f9"; ctx2d.lineWidth = 3;
+        ctx2d.beginPath(); ctx2d.ellipse(0, 0, state.portal2DRadius * 0.55, state.portal2DRadius, 0, 0, Math.PI * 2); ctx2d.stroke();
+        ctx2d.restore();
+      }
+
+      drawGorani2D(state.hero2D.x, state.hero2D.y, {
+        angle: state.hero2D.angle,
+        alpha: state.hero2D.alpha,
+        sliced: state.hero2D.sliced,
+        rearOffset: state.hero2D.rearOffset,
+        label: "나"
+      });
+
+      if (state.mode === "car") {
+        ctx2d.save();
+        ctx2d.translate(state.car2DX, GROUND_Y_2D);
+        ctx2d.fillStyle = "#e04848"; ctx2d.beginPath(); ctx2d.roundRect(-65, -42, 130, 26, 6); ctx2d.fill();
+        ctx2d.fillStyle = "#ff7373"; ctx2d.beginPath(); ctx2d.roundRect(-38, -62, 68, 22, 6); ctx2d.fill();
+        ctx2d.fillStyle = "#222"; ctx2d.beginPath(); ctx2d.arc(-38, -12, 12, 0, Math.PI * 2); ctx2d.arc(38, -12, 12, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.restore();
+      } else if (state.mode === "plane") {
+        ctx2d.save();
+        ctx2d.translate(state.plane2DX, state.plane2DY);
+        ctx2d.fillStyle = "#f4f7fb"; ctx2d.beginPath(); ctx2d.ellipse(0, 0, 78, 18, 0, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.fillStyle = "#3b82f6"; ctx2d.beginPath(); ctx2d.moveTo(-55, -8); ctx2d.lineTo(-82, -32); ctx2d.lineTo(-42, -12); ctx2d.closePath(); ctx2d.fill();
+        ctx2d.restore();
+      } else if (state.mode === "gorani") {
+        drawGorani2D(state.rival2DX, GROUND_Y_2D, { color: "#6b3e26", belly: "#e5cfb8", flip: true, label: "고라니" });
+      } else if (state.mode === "teacher") {
+        ctx2d.save();
+        ctx2d.translate(state.teacher2DX, GROUND_Y_2D);
+        ctx2d.fillStyle = "#2563eb"; ctx2d.fillRect(-14, -62, 28, 36);
+        ctx2d.fillStyle = "#fbd3b5"; ctx2d.beginPath(); ctx2d.arc(0, -76, 13, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.fillStyle = "#facc15"; ctx2d.fillRect(-32, -56, 18, 24);
+        ctx2d.fillStyle = "#fff"; ctx2d.font = "bold 12px sans-serif"; ctx2d.textAlign = "center"; ctx2d.fillText("선생님", 0, -98);
+        ctx2d.restore();
+      } else if (state.mode === "firing") {
+        ctx2d.save();
+        ctx2d.translate(state.shooter2DX, GROUND_Y_2D);
+        ctx2d.fillStyle = "#374151"; ctx2d.fillRect(-12, -58, 24, 34);
+        ctx2d.beginPath(); ctx2d.arc(0, -72, 12, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.fillStyle = "#111827"; ctx2d.fillRect(8, -44, 34, 6);
+        ctx2d.fillStyle = "#fff"; ctx2d.font = "bold 12px sans-serif"; ctx2d.textAlign = "center"; ctx2d.fillText("사수", 0, -92);
+        ctx2d.restore();
+        ctx2d.fillStyle = "#fde047";
+        state.projectiles2D.forEach((b) => ctx2d.fillRect(b.x - 6, b.y - 2, 12, 4));
+      } else if (state.mode === "assassination") {
+        ctx2d.save();
+        ctx2d.globalAlpha = state.assassin2DAlpha;
+        ctx2d.translate(state.assassin2DX, GROUND_Y_2D);
+        ctx2d.fillStyle = "#18181b"; ctx2d.fillRect(-14, -62, 28, 38);
+        ctx2d.beginPath(); ctx2d.arc(0, -75, 12, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.fillStyle = "#fff"; ctx2d.font = "bold 12px sans-serif"; ctx2d.textAlign = "center"; ctx2d.fillText("암살자", 0, -95);
+        ctx2d.restore();
+        if (state.dagger2DThrown) {
+          ctx2d.fillStyle = "#f1f5f9";
+          ctx2d.fillRect(state.dagger2DX - 14, state.dagger2DY - 2, 14, 4);
+        }
+      } else if (state.mode === "conscription") {
+        ctx2d.save();
+        ctx2d.translate(state.guard2DX, GROUND_Y_2D);
+        ctx2d.fillStyle = "#4b5563"; ctx2d.fillRect(-13, -60, 26, 35);
+        ctx2d.beginPath(); ctx2d.arc(0, -74, 12, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.fillStyle = "#fef08a"; ctx2d.fillRect(-26, -48, 16, 22);
+        ctx2d.fillStyle = "#fff"; ctx2d.font = "bold 12px sans-serif"; ctx2d.textAlign = "center"; ctx2d.fillText("징용관", 0, -94);
+        ctx2d.restore();
+      } else if (state.mode === "bombing") {
+        ctx2d.save();
+        ctx2d.translate(state.bomber2DX, state.bomber2DY);
+        ctx2d.fillStyle = "#475569"; ctx2d.beginPath(); ctx2d.ellipse(0, 0, 86, 17, 0, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.restore();
+        if (state.bomb2DDropped && !state.ko) {
+          ctx2d.fillStyle = "#1e293b";
+          ctx2d.beginPath(); ctx2d.arc(state.bomb2DX, state.bomb2DY, 7, 0, Math.PI * 2); ctx2d.fill();
+        }
+      }
+
+      if (state.mode === "drown") {
+        ctx2d.fillStyle = "rgba(14, 165, 233, 0.52)";
+        ctx2d.fillRect(240, state.water2DLevel, 440, canvas2D.height - state.water2DLevel);
+      }
+
+      state.particles2D.forEach((p) => {
+        ctx2d.save();
+        ctx2d.globalAlpha = p.life / p.maxLife;
+        ctx2d.fillStyle = p.color;
+        ctx2d.beginPath(); ctx2d.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx2d.fill();
+        ctx2d.restore();
+      });
+
+      ctx2d.restore();
+    }
+
+    function renderAll() {
+      const has2D = activeDims.has("2D");
+      const has3D = activeDims.has("3D");
+      const has4D = activeDims.has("4D");
+      const has0D = activeDims.has("0D");
+
+      glCanvas.style.display = has3D || has4D ? "block" : "none";
+      canvas2D.style.display = has2D || has0D || state.ko ? "block" : "none";
+
+      if (has3D || has4D) {
+        floorGroup.visible = has3D;
+        hero3D.visible = has3D;
+        heroShadowRing.visible = has3D;
+        actorShadowRing.visible = has3D && state.mode !== "idle";
+        props3DGroup.visible = has3D;
+        fx3DGroup.visible = has3D;
+        hyperWire4D.visible = has4D;
+
+        if (has3D) {
+          const h3 = state.hero3D;
+          const a = state.actor3D;
+          hero3D.position.set(h3.x, h3.y, h3.z);
+          hero3D.rotation.z = h3.roll;
+          heroShadowRing.position.set(h3.x, 0.03, h3.z);
+          hero3D.userData.legs.forEach((leg, idx) => {
+            leg.rotation.z = state.ko ? 0 : Math.sin(state.time * 0.25 + idx) * 0.35;
+          });
+
+          actorShadowRing.position.set(a.x, 0.04, a.z);
+          const heightDiff = Math.max(0, a.y);
+          const shadowScale = Math.max(0.45, 1 - heightDiff * 0.1);
+          actorShadowRing.scale.setScalar(shadowScale);
+
+          [car3D, plane3D, rivalGorani3D, teacher3D, shooter3D, assassin3D, guard3D, portal3D, bomber3D].forEach((mesh) => {
+            mesh.position.set(a.x, a.y, a.z);
+            mesh.rotation.z = a.tiltZ;
+            mesh.rotation.x = a.bankX;
+          });
+          portal3D.scale.setScalar(state.portal3DScale);
+          portal3D.rotation.y = state.time * 0.04;
+
+          if (state.bomb3D.dropped) {
+            bomb3D.position.set(state.bomb3D.x, state.bomb3D.y, state.bomb3D.z);
+          } else {
+            bomb3D.position.set(a.x, a.y - 0.3, a.z);
+          }
+          water3D.position.set(0, state.water3DY - 2, 0);
+        }
+
+        if (has4D) {
+          const t = state.time * 0.02;
+          const posAttr = hyperWire4D.geometry.attributes.position;
+          const projVerts = tesseractVerts4D.map((v) =>
+            project4Dto3D(rotate4D(v, t, t * 0.7, t * 0.45), 1.35, 3.0)
+          );
+          let ptr = 0;
+          tesseractEdges.forEach(([aIdx, bIdx]) => {
+            const va = projVerts[aIdx];
+            const vb = projVerts[bIdx];
+            posAttr.array[ptr++] = va.x + state.hero3D.x * 0.4;
+            posAttr.array[ptr++] = va.y + 1.5;
+            posAttr.array[ptr++] = va.z;
+            posAttr.array[ptr++] = vb.x + state.hero3D.x * 0.4;
+            posAttr.array[ptr++] = vb.y + 1.5;
+            posAttr.array[ptr++] = vb.z;
+          });
+          posAttr.needsUpdate = true;
+        }
+
+        const sx = state.shake > 0.3 ? (Math.random() - 0.5) * state.shake * 0.022 : 0;
+        const sy = state.shake > 0.3 ? (Math.random() - 0.5) * state.shake * 0.022 : 0;
+        camera.position.x += sx;
+        camera.position.y += sy;
+        renderer.render(scene, camera);
+        camera.position.x -= sx;
+        camera.position.y -= sy;
+      }
+
+      if (has2D || has0D || state.ko) {
+        ctx2d.clearRect(0, 0, canvas2D.width, canvas2D.height);
+        if (has2D) {
+          renderPure2D();
+        }
+        if (has0D) {
+          const px = state.hero2D.x;
+          const py = state.hero2D.y - 18;
+          ctx2d.save();
+          ctx2d.strokeStyle = "rgba(94, 234, 212, 0.45)";
+          ctx2d.setLineDash([4, 4]);
+          ctx2d.beginPath();
+          ctx2d.moveTo(px, 0); ctx2d.lineTo(px, 450);
+          ctx2d.moveTo(0, py); ctx2d.lineTo(920, py);
+          ctx2d.stroke();
+          ctx2d.setLineDash([]);
+
+          ctx2d.fillStyle = state.ko ? "#ef4444" : "#2dd4bf";
+          ctx2d.beginPath(); ctx2d.arc(px, py, state.ko ? 12 : 8, 0, Math.PI * 2); ctx2d.fill();
+          ctx2d.strokeStyle = "#ffffff"; ctx2d.lineWidth = 2; ctx2d.stroke();
+          ctx2d.fillStyle = "#99f6e4"; ctx2d.font = "bold 12px sans-serif";
+          ctx2d.fillText("0D 점", px + 12, py - 8);
+          ctx2d.restore();
+        }
+        if (state.ko) {
+          ctx2d.save();
+          ctx2d.fillStyle = "rgba(15, 23, 42, 0.78)";
+          ctx2d.fillRect(920 / 2 - 160, 26, 320, 46);
+          ctx2d.strokeStyle = "#f87171"; ctx2d.lineWidth = 2;
+          ctx2d.strokeRect(920 / 2 - 160, 26, 320, 46);
+          ctx2d.fillStyle = "#fca5a5"; ctx2d.font = "bold 21px sans-serif"; ctx2d.textAlign = "center";
+          ctx2d.fillText("SIMULATION ENDED", 920 / 2, 56);
+          ctx2d.restore();
+        }
+      }
+    }
+
+    function loop() {
+      updateSim();
+      renderAll();
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener("keydown", (e) => {
+      const key = e.key.toLowerCase();
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " ", "shift"].includes(key)) {
+        e.preventDefault();
+      }
+      keys.add(key);
+
+      if (key === "shift" || key === "e") triggerJump3D();
+      else if (key === " ") triggerActionKey();
+      else if (key === "z") toggleDimension("0D");
+      else if (key === "x") toggleDimension("2D");
+      else if (key === "c") toggleDimension("3D");
+      else if (key === "v") toggleDimension("4D");
+      else if (key === "1") triggerEvent("car");
+      else if (key === "2") triggerEvent("plane");
+      else if (key === "3") triggerEvent("gorani");
+      else if (key === "4") triggerEvent("teacher");
+      else if (key === "5") triggerEvent("fall");
+      else if (key === "6") triggerEvent("drown");
+      else if (key === "7") triggerEvent("firing");
+      else if (key === "8") triggerEvent("assassination");
+      else if (key === "9") triggerEvent("conscription");
+      else if (key === "0") triggerEvent("portal");
+      else if (key === "b") triggerEvent("bombing");
+      else if (key === "r") resetSim();
+    });
+
+    window.addEventListener("keyup", (e) => {
+      keys.delete(e.key.toLowerCase());
+    });
+
+    rebuildProps3D();
+    loop();
+  </script>
+</body>
+</html>
