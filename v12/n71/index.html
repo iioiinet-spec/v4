@@ -1,0 +1,2210 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>숲속의 불멍 - 3D 캠핑 라이프</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+            font-family: 'Noto Sans KR', sans-serif; background-color: #0b101b;
+        }
+        .font-serif-kr { font-family: 'Gowun Batang', serif; }
+        canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+        canvas:active { cursor: grabbing; }
+
+        .glass-panel {
+            background: rgba(16, 20, 29, 0.62);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.38);
+        }
+        .glass-btn {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            transition: all 0.2s ease;
+        }
+        .glass-btn:hover {
+            background: rgba(255, 255, 255, 0.18);
+            border-color: rgba(251, 191, 36, 0.5);
+            transform: translateY(-1px);
+        }
+        .glass-btn.active {
+            background: rgba(245, 158, 11, 0.35);
+            border-color: rgba(251, 191, 36, 0.8);
+            box-shadow: 0 0 14px rgba(245, 158, 11, 0.3);
+        }
+        .hotbar-slot {
+            width: 52px; height: 52px;
+            background: rgba(255,255,255,0.06);
+            border: 1px solid rgba(255,255,255,0.14);
+            transition: all 0.15s ease;
+        }
+        @media (min-width: 640px) {
+            .hotbar-slot { width: 58px; height: 58px; }
+        }
+        .hotbar-slot.selected {
+            background: rgba(245, 158, 11, 0.28);
+            border: 2px solid #fbbf24;
+            transform: translateY(-4px);
+            box-shadow: 0 6px 18px rgba(245, 158, 11, 0.35);
+        }
+        @keyframes toastAnim {
+            0% { opacity: 0; transform: translate(-50%, 10px); }
+            12% { opacity: 1; transform: translate(-50%, 0); }
+            85% { opacity: 1; transform: translate(-50%, 0); }
+            100% { opacity: 0; transform: translate(-50%, -10px); }
+        }
+        .toast-anim { animation: toastAnim 2.8s ease forwards; }
+        /* 커스텀 스크롤바 */
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-track { background: rgba(255,255,255,0.04); border-radius: 99px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: rgba(251,191,36,0.35); border-radius: 99px; }
+    </style>
+</head>
+<body class="text-amber-50">
+
+    <!-- 3D 캔버스 -->
+    <div id="canvas-container" class="fixed inset-0 w-full h-full"></div>
+
+    <!-- 상단 HUD -->
+    <header class="fixed top-0 left-0 right-0 z-20 p-3 sm:p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pointer-events-none">
+        <!-- 좌측: 타이틀 & 생존/힐링 게이지 -->
+        <div class="glass-panel rounded-2xl px-3.5 py-2.5 flex items-center gap-3 pointer-events-auto">
+            <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
+                <i class="ph-fill ph-tent text-xl"></i>
+            </div>
+            <div class="flex flex-col gap-1 min-w-[190px] sm:min-w-[230px]">
+                <div class="flex items-center justify-between">
+                    <h1 class="font-serif-kr font-bold text-sm sm:text-base text-amber-100 leading-none">숲속의 불멍</h1>
+                    <div class="flex items-center gap-1">
+                        <span id="coin-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-yellow-900/60 border border-yellow-400/40 text-yellow-200 font-bold">🪙 120G</span>
+                        <span id="visitor-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-sky-900/60 border border-sky-400/30 text-sky-200">👥 0</span>
+                        <span id="wood-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-amber-900/60 border border-amber-400/30 text-amber-200">🪵 5</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 우측: 시간대, 회수모드, 인벤토리, 사운드 -->
+        <div class="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+            <div class="glass-panel rounded-2xl p-1 flex items-center gap-1">
+                <button id="btn-time-day" class="glass-btn rounded-xl px-2 py-1.5 text-xs flex items-center gap-1" title="낮"><i class="ph ph-sun text-amber-300"></i><span class="hidden md:inline">낮</span></button>
+                <button id="btn-time-sunset" class="glass-btn active rounded-xl px-2 py-1.5 text-xs flex items-center gap-1" title="노을"><i class="ph ph-sun-horizon text-orange-400"></i><span class="hidden md:inline">노을</span></button>
+                <button id="btn-time-night" class="glass-btn rounded-xl px-2 py-1.5 text-xs flex items-center gap-1" title="밤"><i class="ph ph-moon-stars text-indigo-300"></i><span class="hidden md:inline">밤</span></button>
+                <button id="btn-time-auto" class="glass-btn rounded-xl px-2 py-1.5 text-xs flex items-center gap-1" title="자동"><i class="ph ph-clock-clockwise text-emerald-300"></i><span class="hidden md:inline">자동</span></button>
+            </div>
+
+            <!-- 날씨 선택 -->
+            <div class="glass-panel rounded-2xl p-1 flex items-center gap-1">
+                <button id="btn-weather-clear" class="glass-btn active rounded-xl px-2 py-1.5 text-xs" title="맑음">☀️</button>
+                <button id="btn-weather-rain" class="glass-btn rounded-xl px-2 py-1.5 text-xs" title="비">🌧️</button>
+                <button id="btn-weather-snow" class="glass-btn rounded-xl px-2 py-1.5 text-xs" title="눈">❄️</button>
+                <button id="btn-weather-wind" class="glass-btn rounded-xl px-2 py-1.5 text-xs" title="바람">🍃</button>
+            </div>
+
+            <!-- 계절 선택 -->
+            <div class="glass-panel rounded-2xl p-1 flex items-center gap-1">
+                <button id="btn-season-spring" class="glass-btn rounded-xl px-2 py-1.5 text-xs" title="봄">🌸</button>
+                <button id="btn-season-summer" class="glass-btn rounded-xl px-2 py-1.5 text-xs" title="여름">🌿</button>
+                <button id="btn-season-autumn" class="glass-btn active rounded-xl px-2 py-1.5 text-xs" title="가을">🍁</button>
+                <button id="btn-season-winter" class="glass-btn rounded-xl px-2 py-1.5 text-xs" title="겨울">⛄</button>
+            </div>
+
+            <button id="btn-pickup-mode" class="glass-panel glass-btn rounded-2xl px-2.5 py-2 text-xs flex items-center gap-1" title="설치물 회수 모드">
+                <i class="ph ph-hand-grabbing text-sm text-rose-300"></i>
+                <span class="hidden sm:inline">회수모드</span>
+            </button>
+
+            <button id="btn-sound" class="glass-panel glass-btn rounded-2xl px-2.5 py-2 text-xs flex items-center gap-1">
+                <i id="sound-icon" class="ph ph-speaker-slash text-sm text-amber-200/80"></i>
+                <span id="sound-label" class="hidden sm:inline">소리</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 중앙 토스트 알림 -->
+    <div id="toast-container" class="fixed top-24 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex flex-col items-center gap-1.5"></div>
+
+    <!-- 상호작용 힌트 배지 -->
+    <div id="interact-hint" class="fixed bottom-32 sm:bottom-28 left-1/2 -translate-x-1/2 z-20 hidden pointer-events-none">
+        <div class="glass-panel rounded-full px-4 py-1.5 flex items-center gap-2 border-amber-400/50 text-xs sm:text-sm font-medium text-amber-100 shadow-lg">
+            <span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-bold text-[11px]">E</span>
+            <span id="interact-hint-text">상호작용하기</span>
+        </div>
+    </div>
+
+    <!-- 하단 핫바 + 인벤토리 버튼 -->
+    <footer class="fixed bottom-0 left-0 right-0 z-20 p-2 sm:p-4 flex flex-col items-center gap-1.5 pointer-events-none">
+        <div id="selected-item-label" class="text-[11px] text-amber-100/90 glass-panel rounded-full px-3 py-0.5 hidden"></div>
+        <div class="glass-panel rounded-2xl p-1.5 flex items-center gap-1.5 pointer-events-auto max-w-full overflow-x-auto">
+            <div id="hotbar-container" class="flex items-center gap-1.5"></div>
+            <div class="w-px h-9 bg-white/15 mx-0.5"></div>
+            <button id="btn-inventory" class="glass-btn rounded-xl w-[52px] h-[52px] sm:w-[58px] sm:h-[58px] flex flex-col items-center justify-center gap-0.5 text-amber-200 shrink-0" title="전체 인벤토리 (I)">
+                <i class="ph-fill ph-backpack text-xl"></i>
+                <span class="text-[9px] font-medium">가방 (I)</span>
+            </button>
+        </div>
+        <p class="hidden sm:block text-[10px] text-amber-100/55 tracking-wide">
+            WASD 이동 · Shift 달리기 · Space 점프 · 드래그 회전 · 1~8 핫바 · E 상호작용/설치 · I 가방
+        </p>
+    </footer>
+
+    <!-- 불멍 & 꼬치 굽기 전용 HUD -->
+    <div id="roast-ui" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-30 hidden pointer-events-auto w-[92%] max-w-md">
+        <div class="glass-panel rounded-2xl p-3.5 border-amber-400/50 flex flex-col gap-2.5 shadow-2xl">
+            <div class="flex justify-between items-center">
+                <div class="flex items-center gap-2">
+                    <span class="text-lg">🔥</span>
+                    <span id="roast-title" class="font-bold text-sm text-amber-100">불멍 & 마시멜로 굽기</span>
+                </div>
+                <button id="btn-stand-up" class="glass-btn rounded-lg px-2.5 py-1 text-[11px] font-bold text-rose-200 border-rose-400/30">
+                    Q 일어나기
+                </button>
+            </div>
+            <!-- 굽기 상태 표시 (% 및 바 제거) -->
+            <div class="flex justify-center items-center py-0.5">
+                <span id="roast-status-label" class="text-xs text-amber-200 font-medium">불꽃 쪽으로 가까이 가져가 노릇하게 구워보세요</span>
+            </div>
+            <!-- 꼬치 선택 & 조작 안내 -->
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+                <div class="flex gap-1.5">
+                    <button id="btn-roast-marshmallow" class="glass-btn active rounded-lg px-2.5 py-1 text-[11px] font-medium">🍡 마시멜로</button>
+                    <button id="btn-roast-fish" class="glass-btn rounded-lg px-2.5 py-1 text-[11px] font-medium">🐟 잡은 생선 (<span id="roast-fish-count">2</span>)</button>
+                </div>
+                <button id="btn-roast-eat" class="glass-btn rounded-lg px-3 py-1 text-[11px] font-bold bg-amber-500/30 border-amber-400/60 text-amber-100">E 한입 먹기</button>
+            </div>
+            <p class="text-[10px] text-amber-100/70 text-center">
+                <span class="text-amber-300 font-bold">WASD</span> 꼬치 위치 · <span class="text-amber-300 font-bold">←/→</span> 돌리기 · <span class="text-amber-300 font-bold">E</span> 한입 먹기 · <span class="text-amber-300 font-bold">Q</span> 일어나기
+            </p>
+        </div>
+    </div>
+
+    <!-- 모바일 가상 조이스틱 & 액션 버튼 (터치/작은 화면) -->
+    <div id="mobile-controls" class="fixed inset-x-0 bottom-20 z-20 px-4 flex justify-between items-end pointer-events-none sm:hidden">
+        <!-- 조이스틱 -->
+        <div id="joystick-zone" class="w-24 h-24 rounded-full glass-panel pointer-events-auto relative flex items-center justify-center">
+            <div id="joystick-knob" class="w-10 h-10 rounded-full bg-amber-300/60 border border-amber-100/80 shadow"></div>
+        </div>
+        <!-- 점프 / 상호작용 -->
+        <div class="flex flex-col gap-2 pointer-events-auto">
+            <button id="btn-mobile-interact" class="glass-panel glass-btn w-12 h-12 rounded-full flex items-center justify-center text-xs font-bold text-amber-200">E</button>
+            <button id="btn-mobile-jump" class="glass-panel glass-btn w-12 h-12 rounded-full flex items-center justify-center text-xs font-bold text-sky-200">점프</button>
+        </div>
+    </div>
+
+    <!-- 전체 인벤토리 모달 -->
+    <div id="inventory-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/55 backdrop-blur-sm p-3 sm:p-6">
+        <div class="glass-panel rounded-3xl w-full max-w-3xl max-h-[82vh] flex flex-col overflow-hidden border-amber-200/20">
+            <!-- 모달 헤더 -->
+            <div class="p-4 sm:p-5 border-b border-white/10 flex justify-between items-center">
+                <div class="flex items-center gap-2.5">
+                    <i class="ph-fill ph-backpack text-2xl text-amber-300"></i>
+                    <div>
+                        <h2 class="font-serif-kr text-lg font-bold text-amber-100">캠핑 가방 (인벤토리)</h2>
+                        <p class="text-[11px] text-amber-100/60">아이템을 클릭하면 현재 선택된 핫바 슬롯에 장착됩니다.</p>
+                    </div>
+                </div>
+                <button id="btn-close-inv" class="glass-btn rounded-xl w-9 h-9 flex items-center justify-center text-amber-100">
+                    <i class="ph ph-x text-lg"></i>
+                </button>
+            </div>
+            <!-- 카테고리 탭 -->
+            <div class="px-4 pt-3 pb-2 flex flex-wrap gap-1.5 border-b border-white/10">
+                <button data-cat="all" class="inv-tab glass-btn active rounded-xl px-3 py-1.5 text-xs font-medium">전체 (20)</button>
+                <button data-cat="gear" class="inv-tab glass-btn rounded-xl px-3 py-1.5 text-xs font-medium">⛺ 장비·설치</button>
+                <button data-cat="tool" class="inv-tab glass-btn rounded-xl px-3 py-1.5 text-xs font-medium">🪓 도구·놀이</button>
+                <button data-cat="food" class="inv-tab glass-btn rounded-xl px-3 py-1.5 text-xs font-medium">🍳 요리·식사</button>
+            </div>
+            <!-- 아이템 그리드 -->
+            <div id="inventory-grid" class="p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 overflow-y-auto custom-scroll"></div>
+        </div>
+    </div>
+
+    <!-- 상인 NPC 상점 모달 -->
+    <div id="shop-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/55 backdrop-blur-sm p-3 sm:p-6">
+        <div class="glass-panel rounded-3xl w-full max-w-2xl max-h-[82vh] flex flex-col overflow-hidden border-yellow-300/30">
+            <div class="p-4 sm:p-5 border-b border-white/10 flex justify-between items-center">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-xl bg-yellow-500/20 border border-yellow-400/40 flex items-center justify-center text-xl">🧑‍🌾</div>
+                    <div>
+                        <h2 class="font-serif-kr text-lg font-bold text-amber-100">캠핑 장비 상인 & 수산 매입</h2>
+                        <p class="text-[11px] text-amber-100/70">잡은 생선을 팔아 골드를 벌고, 다양한 캠핑 장비를 구매하세요.</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span id="shop-coin-label" class="text-xs px-3 py-1 rounded-full bg-yellow-500/20 border border-yellow-400/40 text-yellow-200 font-bold">🪙 120G</span>
+                    <button id="btn-close-shop" class="glass-btn rounded-xl w-9 h-9 flex items-center justify-center text-amber-100"><i class="ph ph-x text-lg"></i></button>
+                </div>
+            </div>
+            <!-- 생선 판매 섹션 -->
+            <div class="px-4 py-3 bg-sky-950/35 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 text-xs text-sky-100">
+                    <span class="text-xl">🐟</span>
+                    <div>
+                        <div class="font-bold">잡은 생선 판매 (보유: <span id="shop-fish-count">2</span>마리)</div>
+                        <div class="text-[10px] text-sky-200/70">1마리당 45G 매입</div>
+                    </div>
+                </div>
+                <div class="flex gap-1.5">
+                    <button id="btn-sell-one-fish" class="glass-btn rounded-xl px-3 py-1.5 text-xs font-bold text-yellow-200 border-yellow-400/40">1마리 판매 (+45G)</button>
+                    <button id="btn-sell-all-fish" class="glass-btn rounded-xl px-3 py-1.5 text-xs font-bold bg-yellow-500/25 text-yellow-100 border-yellow-400/60">모두 판매</button>
+                </div>
+            </div>
+            <!-- 장비 구매 그리드 -->
+            <div id="shop-grid" class="p-4 grid grid-cols-2 sm:grid-cols-3 gap-2.5 overflow-y-auto custom-scroll"></div>
+        </div>
+    </div>
+
+    <!-- 내 텐트 내부 꾸미기 모달 -->
+    <div id="tent-deco-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/55 backdrop-blur-sm p-3 sm:p-6">
+        <div class="glass-panel rounded-3xl w-full max-w-xl max-h-[80vh] flex flex-col overflow-hidden border-amber-300/30">
+            <div class="p-4 sm:p-5 border-b border-white/10 flex justify-between items-center">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-xl">⛺</div>
+                    <div>
+                        <h2 id="tent-deco-title" class="font-serif-kr text-lg font-bold text-amber-100">내 텐트 내부 꾸미기</h2>
+                        <p class="text-[11px] text-amber-100/70">원하는 소품을 켜고 꺼서 나만의 아늑한 텐트를 꾸며보세요.</p>
+                    </div>
+                </div>
+                <button id="btn-close-tent-deco" class="glass-btn rounded-xl w-9 h-9 flex items-center justify-center text-amber-100"><i class="ph ph-x text-lg"></i></button>
+            </div>
+            <div id="tent-deco-list" class="p-4 grid grid-cols-2 gap-2.5 overflow-y-auto custom-scroll"></div>
+        </div>
+    </div>
+
+    <!-- 방문객 NPC 대화 & 상호작용 모달 -->
+    <div id="npc-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="glass-panel rounded-3xl w-full max-w-md overflow-hidden border-sky-300/30">
+            <div class="p-4 border-b border-white/10 flex justify-between items-center">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-xl">🧑‍🤝‍🧑</div>
+                    <div>
+                        <h2 id="npc-name" class="font-serif-kr text-base font-bold text-amber-100">캠핑장 이웃</h2>
+                        <p id="npc-mood" class="text-[11px] text-sky-200/80">친밀도: 보통</p>
+                    </div>
+                </div>
+                <button id="btn-close-npc" class="glass-btn rounded-xl w-8 h-8 flex items-center justify-center text-amber-100"><i class="ph ph-x text-base"></i></button>
+            </div>
+            <div class="p-4 flex flex-col gap-3">
+                <div id="npc-dialog" class="rounded-2xl bg-white/5 border border-white/10 p-3.5 text-sm text-amber-50 leading-relaxed min-h-[68px]">
+                    "캠핑장 분위기가 정말 좋네요!"
+                </div>
+                <div class="grid grid-cols-1 gap-2">
+                    <button id="btn-npc-chat" class="glass-btn rounded-xl px-3.5 py-2.5 text-xs font-bold text-amber-100 flex items-center justify-between">
+                        <span>💬 인사와 수다 떨기</span>
+                        <span class="text-[10px] text-amber-300">힐링 +8</span>
+                    </button>
+                    <button id="btn-npc-marshmallow" class="glass-btn rounded-xl px-3.5 py-2.5 text-xs font-bold text-amber-100 flex items-center justify-between">
+                        <span>🍡 마시멜로 선물하기</span>
+                        <span class="text-[10px] text-yellow-300">+20G · 친밀도↑</span>
+                    </button>
+                    <button id="btn-npc-coffee" class="glass-btn rounded-xl px-3.5 py-2.5 text-xs font-bold text-amber-100 flex items-center justify-between">
+                        <span>☕ 따뜻한 커피 나누기</span>
+                        <span class="text-[10px] text-emerald-300">+25G · 힐링 +15</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 낚시 타이밍 미니게임 HUD -->
+    <div id="fishing-ui" class="fixed bottom-28 left-1/2 -translate-x-1/2 z-40 hidden pointer-events-auto w-[90%] max-w-sm">
+        <div class="glass-panel rounded-2xl p-4 border-sky-400/50 flex flex-col gap-2.5 shadow-2xl">
+            <div class="flex justify-between items-center">
+                <div class="flex items-center gap-1.5">
+                    <span class="text-lg">🎣</span>
+                    <span class="font-bold text-sm text-sky-100">낚시 입질 타이밍!</span>
+                </div>
+                <button id="btn-cancel-fish" class="glass-btn rounded-lg px-2 py-0.5 text-[10px] text-rose-200">취소</button>
+            </div>
+            <p class="text-[11px] text-sky-100/80 text-center">초록 구간에 찌가 올 때 <b class="text-amber-300">Space / E</b> 또는 버튼을 누르세요!</p>
+            <div class="relative w-full h-5 rounded-full bg-slate-900/80 border border-white/15 overflow-hidden">
+                <div id="fish-target-zone" class="absolute top-0 bottom-0 bg-emerald-400/60 border-x-2 border-emerald-200" style="left: 42%; width: 22%;"></div>
+                <div id="fish-pointer" class="absolute top-0 bottom-0 w-2 bg-amber-300 shadow-[0_0_8px_#fbbf24] rounded-full" style="left: 0%;"></div>
+            </div>
+            <button id="btn-catch-fish" class="glass-btn rounded-xl py-2 text-xs font-bold bg-sky-500/30 border-sky-300/60 text-sky-50">
+                ⚡ 지금 챔질하기! (E / Space)
+            </button>
+        </div>
+    </div>
+
+    <script>
+    /**
+     * ============================================================
+     * 1. 캠핑 아이템 데이터베이스 (총 20종)
+     * ============================================================
+     */
+    const ITEMS = [
+        // [장비/설치류]
+        { id: 'tent',      name: '벨 텐트',       icon: '⛺', cat: 'gear', desc: '넓고 아늑한 감성 텐트', placeable: true, count: 2 },
+        { id: 'dome_tent', name: '돔 텐트',       icon: '🏕️', cat: 'gear', desc: '가볍게 설치하는 돔형 텐트', placeable: true, count: 2 },
+        { id: 'tarp',      name: '캠핑 타프',     icon: '⛱️', cat: 'gear', desc: '햇빛과 비를 막아주는 그늘막', placeable: true, count: 2 },
+        { id: 'chair',     name: '캠핑 체어',     icon: '🪑', cat: 'gear', desc: '불멍에 딱 좋은 릴랙스 체어', placeable: true, count: 4 },
+        { id: 'table',     name: '우드 롤테이블', icon: '🪵', cat: 'gear', desc: '따뜻한 원목 캠핑 테이블', placeable: true, count: 2 },
+        { id: 'firepit',   name: '화롯대',        icon: '🔥', cat: 'gear', desc: '장작불과 온기를 주는 화롯대', placeable: true, count: 2 },
+        { id: 'lantern',   name: '랜턴 스탠드',   icon: '🏮', cat: 'gear', desc: '밤을 밝히는 감성 가스 랜턴', placeable: true, count: 4 },
+        { id: 'hammock',   name: '그물 해먹',     icon: '🛏️', cat: 'gear', desc: '바람 맞으며 쉬는 나무 해먹', placeable: true, count: 2 },
+        { id: 'cooler',    name: '쿨러박스',      icon: '🧊', cat: 'gear', desc: '식재료를 시원하게 보관', placeable: true, count: 2 },
+        { id: 'lights',    name: '전구 스트링',   icon: '💡', cat: 'gear', desc: '분위기를 살리는 캠핑 줄조명', placeable: true, count: 3 },
+
+        // [도구/채집/놀이류]
+        { id: 'axe',       name: '캠핑 도끼',     icon: '🪓', cat: 'tool', desc: '나무 근처에서 장작 패기', placeable: false, count: 1 },
+        { id: 'firewood',  name: '장작 묶음',     icon: '🪵', cat: 'tool', desc: '화롯대에 넣어 불꽃 강화', placeable: false, count: 5 },
+        { id: 'rod',       name: '낚싯대',        icon: '🎣', cat: 'tool', desc: '호숫가에서 힐링 낚시', placeable: false, count: 1 },
+        { id: 'shovel',    name: '접이식 삽',     icon: '⛏️', cat: 'tool', desc: '캠핑장 정돈용 미니 삽', placeable: false, count: 1 },
+        { id: 'guitar',    name: '통기타',        icon: '🎸', cat: 'tool', desc: '감성적인 기타 코드 연주', placeable: false, count: 1 },
+
+        // [요리/식사류]
+        { id: 'marshmallow', name: '마시멜로 꼬치', icon: '🍡', cat: 'food', desc: '불에 구워 먹는 달콤한 간식', placeable: false, count: 5, hunger: 12, healing: 15, warmth: 5 },
+        { id: 'coffee',      name: '핸드드립 커피', icon: '☕', cat: 'food', desc: '향긋한 캠핑 모닝 커피', placeable: false, count: 5, hunger: 6,  healing: 22, warmth: 12 },
+        { id: 'dutchoven',   name: '더치오븐 스튜', icon: '🍲', cat: 'food', desc: '보글보글 끓인 캠핑 스튜', placeable: true,  count: 2, hunger: 32, healing: 18, warmth: 20 },
+        { id: 'ramen',       name: '코펠 라면',     icon: '🍜', cat: 'food', desc: '야외에서 먹는 꿀맛 라면', placeable: false, count: 5, hunger: 28, healing: 16, warmth: 18 },
+        { id: 'hotchoco',    name: '핫초코 머그',   icon: '🍫', cat: 'food', desc: '몸을 녹여주는 달콤한 핫초코', placeable: false, count: 5, hunger: 10, healing: 18, warmth: 16 },
+        { id: 'bbq',         name: '바비큐 그릴',   icon: '🥩', cat: 'food', desc: '지글지글 숯불 바비큐', placeable: true,  count: 2, hunger: 36, healing: 24, warmth: 14 },
+        { id: 'fish',        name: '잡은 생선',     icon: '🐟', cat: 'food', desc: '모닥불에 구워 먹는 신선한 생선', placeable: false, count: 2, hunger: 26, healing: 20, warmth: 12 }
+    ];
+
+    const getItem = (id) => ITEMS.find(i => i.id === id);
+
+    /**
+     * ============================================================
+     * 2. 전역 상태 & Web Audio API 사운드
+     * ============================================================
+     */
+    const state = {
+        warmth: 80,
+        hunger: 85,
+        healing: 70,
+        coins: 120,
+        timeMode: 'sunset',
+        autoTime: false,
+        timeProgress: 0.48,
+        weather: 'clear',   // 'clear' | 'rain' | 'snow' | 'wind'
+        season: 'autumn',   // 'spring' | 'summer' | 'autumn' | 'winter'
+        selectedSlot: 0,
+        hotbar: ['axe', 'firewood', 'rod', 'guitar', 'tent', 'chair', 'firepit', 'marshmallow'],
+        pickupMode: false,
+        invOpen: false,
+        shopOpen: false,
+        tentDecoOpen: false,
+        npcOpen: false,
+        activeNpc: null,
+        fishingActive: false,
+        fishPointer: 0,
+        fishDir: 1,
+        fishSpeed: 1.5,
+        fishZoneStart: 40,
+        fishZoneWidth: 22,
+        activeTent: null,
+        activeCat: 'all',
+        placedObjects: [],
+        trees: [],
+        firepits: [],
+        visitors: [],
+        steamParticles: [],
+        swingTimer: 0,
+        fishingTimer: 0,
+        guitarIndex: 0,
+        // 의자 앉기 & 불멍 꼬치 굽기 상태
+        isSitting: false,
+        sitChair: null,
+        sitFire: null,
+        roastItem: 'marshmallow', // 'marshmallow' | 'fish'
+        roastProgress: 0,
+        roastOffset: { x: 0, y: 0, z: 0 },
+        roastRot: 0
+    };
+
+    const timePresets = {
+        day:    { sky: 0x87c5ea, fog: 0xa6d1e6, sun: 0xfff5e0, sunI: 1.4, sunP: [25,38,18], hSky: 0xbfdfff, hGnd: 0x3f5e3b, hI: 0.85, star: 0.0, lamp: 0.2 },
+        sunset: { sky: 0x4b3b5c, fog: 0x8a524e, sun: 0xff9254, sunI: 1.15, sunP: [-35,10,-25], hSky: 0xff9d76, hGnd: 0x2d3228, hI: 0.55, star: 0.28, lamp: 1.0 },
+        night:  { sky: 0x0b1021, fog: 0x11182c, sun: 0x6e88c9, sunI: 0.35, sunP: [-18,28,-20], hSky: 0x1f2d52, hGnd: 0x0e1410, hI: 0.32, star: 1.0, lamp: 1.6 }
+    };
+
+    class CampingAudio {
+        constructor() { this.ctx = null; this.master = null; this.on = false; }
+        init() {
+            if (this.ctx) return;
+            const AC = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AC();
+            this.master = this.ctx.createGain();
+            this.master.gain.value = 0;
+            this.master.connect(this.ctx.destination);
+
+            // 바람 소리 (필터드 브라운 노이즈)
+            const len = this.ctx.sampleRate * 2;
+            const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+            const data = buf.getChannelData(0);
+            let last = 0;
+            for (let i = 0; i < len; i++) {
+                const w = Math.random() * 2 - 1;
+                data[i] = (last + 0.02 * w) / 1.02;
+                last = data[i];
+                data[i] *= 3.0;
+            }
+            const src = this.ctx.createBufferSource();
+            src.buffer = buf; src.loop = true;
+            const filt = this.ctx.createBiquadFilter();
+            filt.type = 'lowpass'; filt.frequency.value = 300;
+            const g = this.ctx.createGain(); g.gain.value = 0.25;
+            src.connect(filt); filt.connect(g); g.connect(this.master);
+            src.start();
+        }
+        toggle() {
+            this.init();
+            if (this.ctx.state === 'suspended') this.ctx.resume();
+            this.on = !this.on;
+            this.master.gain.linearRampToValueAtTime(this.on ? 0.6 : 0, this.ctx.currentTime + 0.3);
+            if (this.on && !this.timer) {
+                this.timer = setInterval(() => {
+                    if (!this.on) return;
+                    if (Math.random() < 0.55) this.playCrackle();
+                    if (state.timeMode !== 'day' && Math.random() < 0.22) this.playCricket();
+                }, 260);
+            }
+            return this.on;
+        }
+        playCrackle() {
+            if (!this.on || !this.ctx) return;
+            const s = Math.floor(this.ctx.sampleRate * 0.015);
+            const b = this.ctx.createBuffer(1, s, this.ctx.sampleRate);
+            const d = b.getChannelData(0);
+            for (let i = 0; i < s; i++) d[i] = (Math.random()*2-1) * Math.exp(-i/(s*0.25));
+            const src = this.ctx.createBufferSource(); src.buffer = b;
+            const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1400 + Math.random()*2200;
+            const g = this.ctx.createGain(); g.gain.value = 0.14;
+            src.connect(f); f.connect(g); g.connect(this.master);
+            src.start();
+        }
+        playCricket() {
+            if (!this.on || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            for (let i = 0; i < 2; i++) {
+                const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+                o.frequency.value = 4000;
+                g.gain.setValueAtTime(0, now + i*0.09);
+                g.gain.linearRampToValueAtTime(0.018, now + i*0.09 + 0.02);
+                g.gain.linearRampToValueAtTime(0, now + i*0.09 + 0.07);
+                o.connect(g); g.connect(this.master);
+                o.start(now + i*0.09); o.stop(now + i*0.09 + 0.08);
+            }
+        }
+        playChop() {
+            this.init(); if (!this.on) return;
+            const now = this.ctx.currentTime;
+            const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(160, now);
+            o.frequency.exponentialRampToValueAtTime(48, now + 0.12);
+            g.gain.setValueAtTime(0.35, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+            o.connect(g); g.connect(this.master);
+            o.start(now); o.stop(now + 0.15);
+        }
+        playSplash() {
+            this.init(); if (!this.on) return;
+            const s = Math.floor(this.ctx.sampleRate * 0.25);
+            const b = this.ctx.createBuffer(1, s, this.ctx.sampleRate);
+            const d = b.getChannelData(0);
+            for (let i = 0; i < s; i++) d[i] = (Math.random()*2-1) * Math.exp(-i/(s*0.3));
+            const src = this.ctx.createBufferSource(); src.buffer = b;
+            const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 600;
+            const g = this.ctx.createGain(); g.gain.value = 0.28;
+            src.connect(f); f.connect(g); g.connect(this.master);
+            src.start();
+        }
+        playGuitarChord() {
+            this.init(); if (!this.on) return;
+            const chords = [
+                [261.63, 329.63, 392.00, 523.25], // C
+                [220.00, 261.63, 329.63, 440.00], // Am
+                [174.61, 220.00, 261.63, 349.23], // F
+                [196.00, 246.94, 293.66, 392.00]  // G
+            ];
+            const chord = chords[state.guitarIndex % chords.length];
+            state.guitarIndex++;
+            const now = this.ctx.currentTime;
+            chord.forEach((freq, idx) => {
+                const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+                o.type = 'triangle';
+                o.frequency.value = freq;
+                const t = now + idx * 0.04;
+                g.gain.setValueAtTime(0, t);
+                g.gain.linearRampToValueAtTime(0.14, t + 0.02);
+                g.gain.exponentialRampToValueAtTime(0.001, t + 1.4);
+                o.connect(g); g.connect(this.master);
+                o.start(t); o.stop(t + 1.45);
+            });
+        }
+        playChime() {
+            this.init(); if (!this.on) return;
+            const now = this.ctx.currentTime;
+            const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+            o.type = 'sine'; o.frequency.setValueAtTime(523.25, now);
+            o.frequency.exponentialRampToValueAtTime(659.25, now + 0.12);
+            g.gain.setValueAtTime(0.15, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+            o.connect(g); g.connect(this.master);
+            o.start(now); o.stop(now + 0.55);
+        }
+    }
+    const audio = new CampingAudio();
+
+    /**
+     * ============================================================
+     * 3. Three.js 씬, 조명, 지형, 별빛
+     * ============================================================
+     */
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(timePresets.sunset.sky);
+    scene.fog = new THREE.FogExp2(timePresets.sunset.fog, 0.017);
+
+    const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 200);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    container.appendChild(renderer.domElement);
+
+    const hemiLight = new THREE.HemisphereLight(timePresets.sunset.hSky, timePresets.sunset.hGnd, timePresets.sunset.hI);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(timePresets.sunset.sun, timePresets.sunset.sunI);
+    sunLight.position.set(...timePresets.sunset.sunP);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.left = -28; sunLight.shadow.camera.right = 28;
+    sunLight.shadow.camera.top = 28; sunLight.shadow.camera.bottom = -28;
+    scene.add(sunLight);
+
+    // 바닥 & 캠핑장 흙바닥
+    const ground = new THREE.Mesh(
+        new THREE.CircleGeometry(95, 64),
+        new THREE.MeshStandardMaterial({ color: 0x3b4e36, roughness: 0.95 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const dirt = new THREE.Mesh(
+        new THREE.CircleGeometry(6.5, 32),
+        new THREE.MeshStandardMaterial({ color: 0x5c4d3b, roughness: 0.98 })
+    );
+    dirt.rotation.x = -Math.PI / 2;
+    dirt.position.y = 0.01;
+    dirt.receiveShadow = true;
+    scene.add(dirt);
+
+    // 호수 (낚시 가능 지역)
+    const lakeCenter = new THREE.Vector3(16, 0.02, -26);
+    const lakeRadius = 15;
+    const lake = new THREE.Mesh(
+        new THREE.CircleGeometry(lakeRadius, 48),
+        new THREE.MeshStandardMaterial({ color: 0x2a5473, roughness: 0.14, metalness: 0.65 })
+    );
+    lake.rotation.x = -Math.PI / 2;
+    lake.position.copy(lakeCenter);
+    scene.add(lake);
+
+    // 산맥
+    function addMountain(x, z, r, h, c) {
+        const m = new THREE.Mesh(
+            new THREE.ConeGeometry(r, h, 7),
+            new THREE.MeshStandardMaterial({ color: c, flatShading: true, roughness: 0.9 })
+        );
+        m.position.set(x, h / 2 - 1, z);
+        scene.add(m);
+    }
+    addMountain(-36, -52, 22, 24, 0x354052);
+    addMountain(-12, -58, 25, 29, 0x2d384a);
+    addMountain(20, -64, 28, 22, 0x3b495c);
+    addMountain(44, -48, 24, 28, 0x323d4d);
+    addMountain(-50, -18, 20, 20, 0x35443a);
+
+    // 별
+    const starGeo = new THREE.BufferGeometry();
+    const sPos = new Float32Array(600 * 3);
+    for (let i = 0; i < 600; i++) {
+        const r = 75 + Math.random() * 40, t = Math.random() * Math.PI * 2, p = Math.random() * Math.PI * 0.45;
+        sPos[i*3] = r * Math.sin(p) * Math.cos(t);
+        sPos[i*3+1] = r * Math.cos(p) + 8;
+        sPos[i*3+2] = r * Math.sin(p) * Math.sin(t);
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+    const starMat = new THREE.PointsMaterial({ color: 0xfff8e7, size: 0.65, transparent: true, opacity: 0.28 });
+    scene.add(new THREE.Points(starGeo, starMat));
+
+    // ------------------------------------------------------------
+    // 날씨(비, 눈, 바람) 파티클 시스템 & 계절 색상 테마
+    // ------------------------------------------------------------
+    const seasonPresets = {
+        spring: { ground: 0x5c8a47, dirt: 0x73604b, leaves: [0x67a34f, 0xf2a7b8, 0x82b867], fogTint: 0.1 },
+        summer: { ground: 0x3b6334, dirt: 0x5c4d3b, leaves: [0x26422c, 0x2f5236, 0x375e3e], fogTint: 0.0 },
+        autumn: { ground: 0x6e5a38, dirt: 0x5a4632, leaves: [0xb84a2a, 0xd47f2a, 0x9c3d24], fogTint: 0.08 },
+        winter: { ground: 0xcbd5e1, dirt: 0x94a3b8, leaves: [0x3b5249, 0x94a3b8, 0xe2e8f0], fogTint: 0.2 }
+    };
+
+    function applySeason(seasonName) {
+        state.season = seasonName;
+        const sp = seasonPresets[seasonName];
+        ground.material.color.setHex(sp.ground);
+        dirt.material.color.setHex(sp.dirt);
+        state.trees.forEach(tree => {
+            let leafIdx = 0;
+            tree.children.forEach(child => {
+                if (child.isMesh && child.geometry.type === 'ConeGeometry') {
+                    child.material.color.setHex(sp.leaves[leafIdx % sp.leaves.length]);
+                    leafIdx++;
+                }
+            });
+        });
+        ['spring','summer','autumn','winter'].forEach(s => {
+            const btn = document.getElementById(`btn-season-${s}`);
+            if (btn) btn.classList.toggle('active', s === seasonName);
+        });
+        const labelMap = { spring: '🌸 봄', summer: '🌿 여름', autumn: '🍁 가을', winter: '⛄ 겨울' };
+        showToast(`계절이 [${labelMap[seasonName]}]로 바뀌었습니다!`);
+    }
+
+    const WEATHER_COUNT = 900;
+    const weatherGeo = new THREE.BufferGeometry();
+    const wPos = new Float32Array(WEATHER_COUNT * 3);
+    for (let i = 0; i < WEATHER_COUNT; i++) {
+        wPos[i*3] = (Math.random() - 0.5) * 46;
+        wPos[i*3+1] = Math.random() * 20;
+        wPos[i*3+2] = (Math.random() - 0.5) * 46;
+    }
+    weatherGeo.setAttribute('position', new THREE.BufferAttribute(wPos, 3));
+    const weatherMat = new THREE.PointsMaterial({ color: 0xa5d8ff, size: 0.25, transparent: true, opacity: 0.0 });
+    const weatherParticles = new THREE.Points(weatherGeo, weatherMat);
+    scene.add(weatherParticles);
+
+    function applyWeather(weatherName) {
+        state.weather = weatherName;
+        ['clear','rain','snow','wind'].forEach(w => {
+            const btn = document.getElementById(`btn-weather-${w}`);
+            if (btn) btn.classList.toggle('active', w === weatherName);
+        });
+        if (weatherName === 'clear') {
+            weatherMat.opacity = 0;
+            showToast('날씨가 맑아졌습니다! ☀️');
+        } else if (weatherName === 'rain') {
+            weatherMat.color.setHex(0x8ecae6); weatherMat.size = 0.22; weatherMat.opacity = 0.78;
+            showToast('비가 내리기 시작합니다 🌧️');
+        } else if (weatherName === 'snow') {
+            weatherMat.color.setHex(0xffffff); weatherMat.size = 0.36; weatherMat.opacity = 0.88;
+            showToast('하늘에서 눈이 소복이 내립니다 ❄️');
+        } else if (weatherName === 'wind') {
+            weatherMat.color.setHex(state.season === 'spring' ? 0xffb7c5 : (state.season === 'autumn' ? 0xe07a5f : 0x81b29a));
+            weatherMat.size = 0.32; weatherMat.opacity = 0.85;
+            showToast('선선한 바람과 잎사귀가 흩날립니다 🍃');
+        }
+    }
+
+    // 소나무 숲 (채집 가능)
+    function createPineTree(x, z, scale = 1) {
+        const g = new THREE.Group();
+        g.position.set(x, 0, z);
+        const trunk = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.16 * scale, 0.24 * scale, 1.8 * scale, 7),
+            new THREE.MeshStandardMaterial({ color: 0x4d3629, roughness: 0.95 })
+        );
+        trunk.position.y = 0.9 * scale; trunk.castShadow = true;
+        g.add(trunk);
+        [0x26422c, 0x2f5236, 0x375e3e].forEach((col, i) => {
+            const c = new THREE.Mesh(
+                new THREE.ConeGeometry((1.45 - i * 0.3) * scale, 2.0 * scale, 7),
+                new THREE.MeshStandardMaterial({ color: col, flatShading: true, roughness: 0.9 })
+            );
+            c.position.y = (2.1 + i * 1.1) * scale; c.castShadow = true;
+            g.add(c);
+        });
+        scene.add(g);
+        state.trees.push(g);
+    }
+    const treeCoords = [
+        [-11, -5, 1.2], [-13, 2, 1.3], [-9, 8, 1.1], [-4, 12, 1.25], [3, 13, 1.15],
+        [10, 9, 1.3], [12, 2, 1.1], [13, -4, 1.25], [-8, -11, 1.15], [-16, -9, 1.4],
+        [2, -16, 1.05], [-3, -15, 1.2], [-17, 7, 1.3], [17, 7, 1.2], [6, 16, 1.25]
+    ];
+    treeCoords.forEach(([x, z, s]) => createPineTree(x, z, s));
+
+    /**
+     * ============================================================
+     * 4. 3D 캠핑 도구 / 설치물 팩토리 (20종 대응)
+     * ============================================================
+     */
+    const matWood = new THREE.MeshStandardMaterial({ color: 0x7a5033, roughness: 0.8 });
+    const matPole = new THREE.MeshStandardMaterial({ color: 0x4d3423, roughness: 0.85 });
+    const matDark = new THREE.MeshStandardMaterial({ color: 0x2c3036, metalness: 0.6, roughness: 0.4 });
+    const matStone = new THREE.MeshStandardMaterial({ color: 0x626569, roughness: 0.95 });
+
+    function buildCampingObject(id) {
+        const g = new THREE.Group();
+        g.userData = { id, isPlaced: true };
+
+        if (id === 'tent') {
+            const mat = new THREE.MeshStandardMaterial({ color: 0xd4b996, roughness: 0.85, side: THREE.DoubleSide });
+            const wall = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.05, 0.7, 14), mat);
+            wall.position.y = 0.35; wall.castShadow = true; g.add(wall);
+            const roof = new THREE.Mesh(new THREE.ConeGeometry(2.15, 1.9, 14), mat);
+            roof.position.y = 1.65; roof.castShadow = true; g.add(roof);
+            const door = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 1.25), new THREE.MeshBasicMaterial({ color: 0xffc873 }));
+            door.position.set(0, 0.65, 2.01); g.add(door);
+            const light = new THREE.PointLight(0xffc97a, 1.0, 7);
+            light.position.set(0, 1.0, 0.5); g.add(light);
+            g.userData.light = light;
+        }
+        else if (id === 'dome_tent') {
+            const mat = new THREE.MeshStandardMaterial({ color: 0x6e8b74, roughness: 0.8 });
+            const dome = new THREE.Mesh(new THREE.SphereGeometry(1.55, 16, 12, 0, Math.PI*2, 0, Math.PI/2), mat);
+            dome.scale.set(1, 0.85, 1.2); dome.castShadow = true; g.add(dome);
+            const door = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.9), new THREE.MeshStandardMaterial({ color: 0xe6ccb2 }));
+            door.position.set(0, 0.45, 1.72); g.add(door);
+        }
+        else if (id === 'tarp') {
+            const geo = new THREE.PlaneGeometry(3.8, 3.2, 2, 2);
+            geo.attributes.position.setZ(1, 0.5); geo.attributes.position.setZ(4, 0.5); geo.attributes.position.setZ(7, 0.5);
+            geo.computeVertexNormals();
+            const tarp = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x6f7d64, roughness: 0.9, side: THREE.DoubleSide }));
+            tarp.rotation.x = -Math.PI/2; tarp.position.y = 2.0; tarp.castShadow = true; g.add(tarp);
+            [[-1.8,-1.5],[1.8,-1.5],[-1.8,1.5],[1.8,1.5]].forEach(([x,z]) => {
+                const p = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.0, 6), matPole);
+                p.position.set(x, 1.0, z); p.castShadow = true; g.add(p);
+            });
+        }
+        else if (id === 'chair') {
+            const fab = new THREE.MeshStandardMaterial({ color: 0xc9a981, roughness: 0.9 });
+            const seat = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 0.56), fab);
+            seat.position.y = 0.42; seat.castShadow = true; g.add(seat);
+            const back = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.65, 0.06), fab);
+            back.position.set(0, 0.74, -0.26); back.rotation.x = -0.18; back.castShadow = true; g.add(back);
+            [[-0.27,-0.22],[0.27,-0.22],[-0.27,0.22],[0.27,0.22]].forEach(([x,z]) => {
+                const l = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.44, 6), matPole);
+                l.position.set(x, 0.22, z); g.add(l);
+            });
+        }
+        else if (id === 'table') {
+            const top = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 0.9), matWood);
+            top.position.y = 0.65; top.castShadow = true; top.receiveShadow = true; g.add(top);
+            [[-0.65,-0.32],[0.65,-0.32],[-0.65,0.32],[0.65,0.32]].forEach(([x,z]) => {
+                const l = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.65, 6), matPole);
+                l.position.set(x, 0.325, z); g.add(l);
+            });
+        }
+        else if (id === 'firepit') {
+            for (let i = 0; i < 9; i++) {
+                const a = (i / 9) * Math.PI * 2;
+                const s = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), matStone);
+                s.position.set(Math.cos(a) * 0.72, 0.12, Math.sin(a) * 0.72);
+                s.scale.set(1.2, 0.7, 1.1); s.castShadow = true; g.add(s);
+            }
+            for (let i = 0; i < 4; i++) {
+                const log = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.85, 6), matPole);
+                log.rotation.z = Math.PI * 0.36; log.rotation.y = (i/4)*Math.PI*2; log.position.y = 0.2;
+                g.add(log);
+            }
+            const flames = [];
+            [0xff4d00, 0xff8c1a, 0xffd04d].forEach((col, idx) => {
+                const f = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.26 - idx*0.04, 0.9, 6),
+                    new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.88 })
+                );
+                f.position.set((idx-1)*0.1, 0.52, 0);
+                g.add(f); flames.push(f);
+            });
+            const light = new THREE.PointLight(0xff7b29, 2.8, 18, 1.5);
+            light.position.set(0, 1.0, 0); light.castShadow = true; g.add(light);
+            g.userData.flames = flames;
+            g.userData.light = light;
+            g.userData.boost = 1.0;
+            state.firepits.push(g);
+        }
+        else if (id === 'lantern') {
+            const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.65, 6), matDark);
+            stand.position.y = 0.825; g.add(stand);
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.03, 0.03), matDark);
+            arm.position.set(0.2, 1.6, 0); g.add(arm);
+            const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.22, 10), new THREE.MeshBasicMaterial({ color: 0xffe4a8 }));
+            bulb.position.set(0.38, 1.42, 0); g.add(bulb);
+            const light = new THREE.PointLight(0xffd98a, 1.5, 10);
+            light.position.set(0.38, 1.4, 0); g.add(light);
+            g.userData.light = light;
+        }
+        else if (id === 'hammock') {
+            [[-1.35, 0], [1.35, 0]].forEach(([x,z]) => {
+                const p = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.4, 6), matPole);
+                p.position.set(x, 0.7, z); p.castShadow = true; g.add(p);
+            });
+            const net = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 2.4, 10, 1, true, 0, Math.PI), new THREE.MeshStandardMaterial({ color: 0xe6d5b8, side: THREE.DoubleSide }));
+            net.rotation.z = Math.PI/2; net.rotation.x = Math.PI; net.position.y = 0.95; g.add(net);
+        }
+        else if (id === 'cooler') {
+            const box = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.48, 0.48), new THREE.MeshStandardMaterial({ color: 0x3b82a6, roughness: 0.4 }));
+            box.position.y = 0.24; box.castShadow = true; g.add(box);
+            const lid = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.09, 0.51), new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35 }));
+            lid.position.y = 0.5; g.add(lid);
+        }
+        else if (id === 'lights') {
+            [[-1.8,0],[1.8,0]].forEach(([x,z]) => {
+                const p = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.2, 6), matPole);
+                p.position.set(x, 1.1, z); g.add(p);
+            });
+            for (let i = -3; i <= 3; i++) {
+                const b = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffe8a3 }));
+                b.position.set(i * 0.5, 2.05 - Math.abs(i)*0.04, 0);
+                g.add(b);
+            }
+            const light = new THREE.PointLight(0xffe082, 1.2, 9);
+            light.position.set(0, 1.9, 0); g.add(light);
+            g.userData.light = light;
+        }
+        else if (id === 'dutchoven') {
+            const base = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.06, 10), matDark);
+            base.position.y = 0.03; g.add(base);
+            const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.25, 0.28, 12), matDark);
+            pot.position.y = 0.22; pot.castShadow = true; g.add(pot);
+            const stew = new THREE.Mesh(new THREE.CircleGeometry(0.25, 12), new THREE.MeshBasicMaterial({ color: 0xc25b2a }));
+            stew.rotation.x = -Math.PI/2; stew.position.y = 0.365; g.add(stew);
+        }
+        else if (id === 'bbq') {
+            const grill = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.28, 0.55), matDark);
+            grill.position.y = 0.72; grill.castShadow = true; g.add(grill);
+            [[-0.4,-0.2],[0.4,-0.2],[-0.4,0.2],[0.4,0.2]].forEach(([x,z]) => {
+                const l = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 6), matDark);
+                l.position.set(x, 0.36, z); g.add(l);
+            });
+            const meat = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.06, 0.2), new THREE.MeshStandardMaterial({ color: 0x8f341b, roughness: 0.5 }));
+            meat.position.set(0, 0.88, 0); g.add(meat);
+        }
+        return g;
+    }
+
+    // 기본 초기 캠핑장 세팅
+    function placeInitial(id, x, z, rotY = 0) {
+        const obj = buildCampingObject(id);
+        obj.position.set(x, 0, z);
+        obj.rotation.y = rotY;
+        scene.add(obj);
+        state.placedObjects.push(obj);
+    }
+    placeInitial('firepit', 0, 0, 0);
+    placeInitial('tent', -4.5, -2.8, Math.PI * 0.28);
+    placeInitial('tarp', 2.8, -3.2, 0);
+    placeInitial('table', 2.8, -2.0, 0);
+    placeInitial('lantern', 1.6, -1.6, 0);
+    placeInitial('chair', -1.8, 1.8, Math.PI * 0.78);
+    placeInitial('chair', 2.0, 1.5, -Math.PI * 0.72);
+    placeInitial('cooler', 4.3, -2.0, -0.3);
+    placeInitial('lights', 0.2, -5.2, 0);
+
+    // ------------------------------------------------------------
+    // 4-1. 장비 상인 NPC 생성 (고정 위치)
+    // ------------------------------------------------------------
+    const merchant = new THREE.Group();
+    merchant.position.set(5.6, 0, 1.4);
+    merchant.rotation.y = -Math.PI * 0.65;
+    const mTorso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.68, 0.34), new THREE.MeshStandardMaterial({ color: 0x3b6e5c, roughness: 0.75 }));
+    mTorso.position.y = 1.02; mTorso.castShadow = true; merchant.add(mTorso);
+    const mApron = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 0.05), new THREE.MeshStandardMaterial({ color: 0xede0d4, roughness: 0.85 }));
+    mApron.position.set(0, 0.9, 0.18); merchant.add(mApron);
+    const mHead = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), new THREE.MeshStandardMaterial({ color: 0xf4cfb2, roughness: 0.6 }));
+    mHead.position.y = 1.62; mHead.castShadow = true; merchant.add(mHead);
+    const mHat = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.26, 12), new THREE.MeshStandardMaterial({ color: 0xc29258, roughness: 0.9 }));
+    mHat.position.y = 1.94; merchant.add(mHat);
+    [-0.15, 0.15].forEach(lx => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.68, 0.2), new THREE.MeshStandardMaterial({ color: 0x3a2e25 }));
+        leg.position.set(lx, 0.34, 0); merchant.add(leg);
+    });
+    // 상인 매대 (간단한 나무 테이블 + 상자)
+    const stallTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.7), new THREE.MeshStandardMaterial({ color: 0x8b5a36 }));
+    stallTop.position.set(0, 0.72, 0.62); stallTop.castShadow = true; merchant.add(stallTop);
+    const stallLamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffe082 }));
+    stallLamp.position.set(0.55, 0.86, 0.62); merchant.add(stallLamp);
+    const stallLight = new THREE.PointLight(0xffd56b, 1.3, 8);
+    stallLight.position.set(0.55, 1.1, 0.62); merchant.add(stallLight);
+    scene.add(merchant);
+
+    // ------------------------------------------------------------
+    // 4-2. 텐트 수에 따라 모여드는 캠퍼(방문객) NPC
+    // ------------------------------------------------------------
+    const VISITOR_COLORS = [0x5e81ac, 0xbf616a, 0xa3be8c, 0xb48ead, 0xd08770, 0x88c0d0];
+    const VISITOR_NAMES = ['민수', '지우', '하은', '도윤', '서연', '태호', '수빈', '재민'];
+    const VISITOR_LINES = [
+        '모닥불 타닥거리는 소리가 정말 힐링되네요!',
+        '텐트를 예쁘게 꾸며두셔서 분위기가 최고예요.',
+        '호수에서 낚시하기 딱 좋은 날씨네요 🎣',
+        '밤하늘 별빛 보면서 커피 한잔하고 싶어요.',
+        '장작불이 따뜻해서 시간 가는 줄 모르겠어요!'
+    ];
+    function spawnVisitorNPC(index) {
+        const v = new THREE.Group();
+        const col = VISITOR_COLORS[index % VISITOR_COLORS.length];
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.3), new THREE.MeshStandardMaterial({ color: col, roughness: 0.75 }));
+        body.position.y = 0.96; body.castShadow = true; v.add(body);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.38), new THREE.MeshStandardMaterial({ color: 0xf4cfb2, roughness: 0.6 }));
+        head.position.y = 1.5; head.castShadow = true; v.add(head);
+        [-0.13, 0.13].forEach(lx => {
+            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.64, 0.18), new THREE.MeshStandardMaterial({ color: 0x2e3440 }));
+            leg.position.set(lx, 0.32, 0); v.add(leg);
+        });
+        const ang = Math.random() * Math.PI * 2;
+        const r = 3.2 + Math.random() * 5.0;
+        v.position.set(Math.cos(ang) * r, 0, Math.sin(ang) * r);
+        v.userData = {
+            name: VISITOR_NAMES[index % VISITOR_NAMES.length],
+            affinity: 0,
+            target: v.position.clone(),
+            wait: Math.random() * 2
+        };
+        scene.add(v);
+        state.visitors.push(v);
+    }
+    function syncVisitorsWithTents() {
+        const tentCount = state.placedObjects.filter(o => o.userData.id === 'tent' || o.userData.id === 'dome_tent').length;
+        const targetCount = Math.min(8, Math.max(0, tentCount * 2 - 1));
+        while (state.visitors.length < targetCount) {
+            spawnVisitorNPC(state.visitors.length);
+            showToast('새로운 캠퍼가 텐트를 보고 캠핑장에 놀러왔어요! 👥');
+        }
+        while (state.visitors.length > targetCount) {
+            const rem = state.visitors.pop();
+            scene.remove(rem);
+        }
+        const vb = document.getElementById('visitor-badge');
+        if (vb) vb.textContent = `👥 ${state.visitors.length}`;
+    }
+
+    // ------------------------------------------------------------
+    // 4-3. 내 텐트 내부 꾸미기 아이템 정의 & 3D 적용
+    // ------------------------------------------------------------
+    const TENT_DECOS = [
+        { id: 'rug',     name: '감성 페르시안 러그', icon: '🧶', desc: '바닥을 포근하게 덮는 러그' },
+        { id: 'bed',     name: '포근한 침대·침낭',   icon: '🛏️', desc: '푹신한 캠핑 매트와 이불' },
+        { id: 'lamp',    name: '무드 랜턴',          icon: '🏮', desc: '은은하게 빛나는 내부 조명' },
+        { id: 'miniTbl', name: '미니 우드 테이블',   icon: '🪑', desc: '차 한잔 올리는 작은 테이블' },
+        { id: 'plant',   name: '미니 화분',          icon: '🪴', desc: '싱그러움을 더하는 반려식물' },
+        { id: 'garland', name: '내부 전구 가랜드',   icon: '✨', desc: '천장에 반짝이는 꼬마전구' }
+    ];
+    function ensureTentDeco(tent) {
+        if (!tent.userData.deco) {
+            tent.userData.deco = { rug: true, bed: false, lamp: true, miniTbl: false, plant: false, garland: false };
+            const decoGroup = new THREE.Group();
+            tent.userData.decoGroup = decoGroup;
+            tent.add(decoGroup);
+            applyTentDeco(tent);
+        }
+    }
+    function applyTentDeco(tent) {
+        const g = tent.userData.decoGroup;
+        if (!g) return;
+        while (g.children.length > 0) g.remove(g.children[0]);
+        const d = tent.userData.deco;
+        if (d.rug) {
+            const rug = new THREE.Mesh(new THREE.CircleGeometry(1.1, 20), new THREE.MeshStandardMaterial({ color: 0xb84a39, roughness: 0.95 }));
+            rug.rotation.x = -Math.PI / 2; rug.position.y = 0.04; g.add(rug);
+        }
+        if (d.bed) {
+            const mat = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.2, 1.5), new THREE.MeshStandardMaterial({ color: 0xf4ede4 }));
+            mat.position.set(-0.35, 0.14, 0.1); g.add(mat);
+            const blanket = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.12, 0.9), new THREE.MeshStandardMaterial({ color: 0x5c7f67 }));
+            blanket.position.set(-0.35, 0.22, 0.35); g.add(blanket);
+        }
+        if (d.lamp) {
+            const l = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.26, 8), new THREE.MeshBasicMaterial({ color: 0xffe49e }));
+            l.position.set(0.55, 0.18, 0.45); g.add(l);
+        }
+        if (d.miniTbl) {
+            const t = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.28, 0.45), new THREE.MeshStandardMaterial({ color: 0x8b5a36 }));
+            t.position.set(0.45, 0.14, -0.2); g.add(t);
+        }
+        if (d.plant) {
+            const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.09, 0.18, 8), new THREE.MeshStandardMaterial({ color: 0xc27a4f }));
+            pot.position.set(0.7, 0.09, 0.85); g.add(pot);
+            const leaf = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), new THREE.MeshStandardMaterial({ color: 0x4f7d4c }));
+            leaf.position.set(0.7, 0.28, 0.85); g.add(leaf);
+        }
+        if (d.garland) {
+            for (let i = -2; i <= 2; i++) {
+                const b = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffe8a3 }));
+                b.position.set(i * 0.35, 1.35, 1.85); g.add(b);
+            }
+        }
+    }
+    syncVisitorsWithTents();
+
+    /**
+     * ============================================================
+     * 5. 3D 캠퍼 캐릭터 생성 (3인칭 자유 이동 & 애니메이션)
+     * ============================================================
+     */
+    const player = new THREE.Group();
+    player.position.set(0, 0, 3.8);
+
+    // 몸통 (겨자색 아웃도어 점퍼)
+    const jacketMat = new THREE.MeshStandardMaterial({ color: 0xd98a2b, roughness: 0.7 });
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.68, 0.34), jacketMat);
+    torso.position.y = 1.02; torso.castShadow = true; player.add(torso);
+
+    // 백팩 (올리브 그린)
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.26), new THREE.MeshStandardMaterial({ color: 0x4f6146, roughness: 0.85 }));
+    pack.position.set(0, 1.06, -0.28); pack.castShadow = true; player.add(pack);
+
+    // 머리
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf4cfb2, roughness: 0.6 });
+    const playerHead = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), skinMat);
+    playerHead.position.y = 1.62; playerHead.castShadow = true; player.add(playerHead);
+
+    // 눈
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1e1e1e });
+    [-0.1, 0.1].forEach(ex => {
+        const eye = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.02), eyeMat);
+        eye.position.set(ex, 1.63, 0.22); player.add(eye);
+    });
+
+    // 캠핑 모자 (버킷햇)
+    const hatMat = new THREE.MeshStandardMaterial({ color: 0x8c6d46, roughness: 0.85 });
+    const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.05, 12), hatMat);
+    hatBrim.position.y = 1.84; player.add(hatBrim);
+    const hatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.16, 12), hatMat);
+    hatTop.position.y = 1.94; player.add(hatTop);
+
+    // 팔 & 다리 (피벗 그룹)
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x344354, roughness: 0.85 });
+    const bootMat = new THREE.MeshStandardMaterial({ color: 0x4a2f1d, roughness: 0.9 });
+
+    const leftArm = new THREE.Group(); leftArm.position.set(-0.38, 1.3, 0);
+    const lArmM = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.54, 0.18), jacketMat); lArmM.position.y = -0.22; leftArm.add(lArmM);
+    player.add(leftArm);
+
+    const rightArm = new THREE.Group(); rightArm.position.set(0.38, 1.3, 0);
+    const rArmM = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.54, 0.18), jacketMat); rArmM.position.y = -0.22; rightArm.add(rArmM);
+    player.add(rightArm);
+
+    // 손에 들고 다니는 도구 메쉬
+    const heldGroup = new THREE.Group();
+    heldGroup.position.set(0, -0.45, 0.16);
+    rightArm.add(heldGroup);
+
+    // 다리 (좌/우 피벗 그룹)
+    const leftLeg = new THREE.Group(); leftLeg.position.set(-0.15, 0.68, 0);
+    const lLegM = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.56, 0.2), pantsMat); lLegM.position.y = -0.28; leftLeg.add(lLegM);
+    const lBoot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.28), bootMat); lBoot.position.set(0, -0.61, 0.04); leftLeg.add(lBoot);
+    player.add(leftLeg);
+
+    const rightLeg = new THREE.Group(); rightLeg.position.set(0.15, 0.68, 0);
+    const rLegM = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.56, 0.2), pantsMat); rLegM.position.y = -0.28; rightLeg.add(rLegM);
+    const rBoot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.28), bootMat); rBoot.position.set(0, -0.61, 0.04); rightLeg.add(rBoot);
+    player.add(rightLeg);
+
+    scene.add(player);
+
+    function updateHeldItemMesh() {
+        while (heldGroup.children.length > 0) heldGroup.remove(heldGroup.children[0]);
+        const item = getItem(state.hotbar[state.selectedSlot]);
+        if (!item) return;
+
+        if (item.id === 'axe') {
+            const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.65, 6), matPole);
+            handle.rotation.x = Math.PI / 2; handle.position.z = 0.25; heldGroup.add(handle);
+            const blade = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.18, 0.14), new THREE.MeshStandardMaterial({ color: 0xb0b8c1, metalness: 0.8, roughness: 0.3 }));
+            blade.position.set(0, 0.04, 0.52); heldGroup.add(blade);
+        } else if (item.id === 'rod') {
+            const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.022, 1.4, 6), matPole);
+            rod.rotation.x = Math.PI / 2; rod.position.z = 0.65; heldGroup.add(rod);
+        } else if (item.id === 'guitar') {
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.36, 0.08), matWood);
+            body.rotation.x = Math.PI / 3; body.position.set(0, 0.05, 0.2); heldGroup.add(body);
+            const neck = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.45, 0.03), matPole);
+            neck.rotation.x = Math.PI / 3; neck.position.set(0, 0.22, 0.42); heldGroup.add(neck);
+        } else if (item.id === 'marshmallow') {
+            const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.85, 6), matPole);
+            stick.rotation.x = Math.PI / 2; stick.position.z = 0.38; heldGroup.add(stick);
+            const m = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.1, 10), new THREE.MeshStandardMaterial({ color: 0xfffdf8 }));
+            m.rotation.x = Math.PI / 2; m.position.z = 0.78; heldGroup.add(m);
+        }
+    }
+
+    // 불멍 & 꼬치 굽기 전용 3D 메쉬 (1인칭 & 동적 텍스처 굽기)
+    const roastCanvas = document.createElement('canvas');
+    roastCanvas.width = 64;
+    roastCanvas.height = 16;
+    const roastCtx = roastCanvas.getContext('2d');
+    const roastTexture = new THREE.CanvasTexture(roastCanvas);
+    // 각도별(0~359도, 32분할) 굽기 진행도 배열 (0.0 ~ 1.0)
+    const roastZones = new Array(32).fill(0);
+
+    function resetRoastTexture() {
+        for (let i = 0; i < roastZones.length; i++) roastZones[i] = 0;
+        drawRoastTexture();
+    }
+
+    function drawRoastTexture() {
+        const w = roastCanvas.width;
+        const h = roastCanvas.height;
+        const isFish = state.roastItem === 'fish';
+        const colW = w / roastZones.length;
+        for (let i = 0; i < roastZones.length; i++) {
+            const p = roastZones[i];
+            const c = new THREE.Color(isFish ? 0x7ea1c4 : 0xfffdf8);
+            c.lerp(new THREE.Color(isFish ? 0xc98a4a : 0xd99b43), Math.min(1, p * 1.35));
+            if (p > 0.78) c.lerp(new THREE.Color(0x2a1a10), Math.min(1, (p - 0.78) / 0.22));
+            roastCtx.fillStyle = `#${c.getHexString()}`;
+            roastCtx.fillRect(i * colW, 0, Math.ceil(colW), h);
+        }
+        roastTexture.needsUpdate = true;
+    }
+
+    const roastStickGroup = new THREE.Group();
+    roastStickGroup.visible = false;
+    const roastStickMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.014, 0.014, 1.35, 8),
+        matPole
+    );
+    roastStickMesh.rotation.x = Math.PI / 2;
+    roastStickMesh.position.z = 0.6;
+    roastStickGroup.add(roastStickMesh);
+
+    const roastMarshmallowMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.145, 0.145, 0.26, 20),
+        new THREE.MeshStandardMaterial({ map: roastTexture, roughness: 0.65 })
+    );
+    roastMarshmallowMesh.rotation.x = Math.PI / 2;
+    roastMarshmallowMesh.position.z = 1.25;
+    roastStickGroup.add(roastMarshmallowMesh);
+
+    const roastFishMesh = new THREE.Group();
+    const rfBody = new THREE.Mesh(
+        new THREE.SphereGeometry(0.12, 12, 10),
+        new THREE.MeshStandardMaterial({ map: roastTexture, roughness: 0.48, metalness: 0.25 })
+    );
+    rfBody.scale.set(0.6, 1.0, 2.1);
+    const rfTail = new THREE.Mesh(
+        new THREE.ConeGeometry(0.1, 0.16, 4),
+        new THREE.MeshStandardMaterial({ color: 0x5c7fa3, roughness: 0.5 })
+    );
+    rfTail.rotation.x = -Math.PI / 2;
+    rfTail.position.z = -0.24;
+    roastFishMesh.add(rfBody, rfTail);
+    roastFishMesh.position.z = 1.25;
+    roastFishMesh.visible = false;
+    roastStickGroup.add(roastFishMesh);
+    scene.add(roastStickGroup);
+
+    // 반투명 고스트 미리보기 (설치용)
+    let ghostMesh = null;
+    function updateGhostMesh() {
+        if (ghostMesh) { scene.remove(ghostMesh); ghostMesh = null; }
+        if (state.pickupMode) return;
+        const item = getItem(state.hotbar[state.selectedSlot]);
+        if (!item || !item.placeable) return;
+        ghostMesh = buildCampingObject(item.id);
+        ghostMesh.traverse(child => {
+            if (child.isLight) child.visible = false;
+            if (child.isMesh) {
+                child.castShadow = false;
+                child.material = child.material.clone();
+                child.material.transparent = true;
+                child.material.opacity = 0.45;
+            }
+        });
+        scene.add(ghostMesh);
+    }
+
+    /**
+     * ============================================================
+     * 6. UI (핫바, 인벤토리 모달, 토스트, 게이지)
+     * ============================================================
+     */
+    function showToast(msg) {
+        const box = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        el.className = 'glass-panel toast-anim rounded-full px-4 py-1.5 text-xs sm:text-sm text-amber-100 font-medium';
+        el.textContent = msg;
+        box.appendChild(el);
+        setTimeout(() => el.remove(), 2800);
+    }
+
+    function updateStatsUI() {
+        const clamp = (v) => Math.max(0, Math.min(100, Math.round(v)));
+        state.warmth = clamp(state.warmth);
+        state.hunger = clamp(state.hunger);
+        state.healing = clamp(state.healing);
+        const wBar = document.getElementById('stat-warmth');
+        const wTxt = document.getElementById('stat-warmth-txt');
+        const hBar = document.getElementById('stat-hunger');
+        const hTxt = document.getElementById('stat-hunger-txt');
+        const lBar = document.getElementById('stat-healing');
+        const lTxt = document.getElementById('stat-healing-txt');
+        if (wBar) wBar.style.width = state.warmth + '%';
+        if (wTxt) wTxt.textContent = state.warmth;
+        if (hBar) hBar.style.width = state.hunger + '%';
+        if (hTxt) hTxt.textContent = state.hunger;
+        if (lBar) lBar.style.width = state.healing + '%';
+        if (lTxt) lTxt.textContent = state.healing;
+        const wood = getItem('firewood');
+        const wb = document.getElementById('wood-badge');
+        if (wb) wb.textContent = `🪵 ${wood ? wood.count : 0}`;
+        const cb = document.getElementById('coin-badge');
+        if (cb) cb.textContent = `🪙 ${state.coins}G`;
+        const vb = document.getElementById('visitor-badge');
+        if (vb) vb.textContent = `👥 ${state.visitors.length}`;
+    }
+
+    function renderHotbar() {
+        const c = document.getElementById('hotbar-container');
+        c.innerHTML = '';
+        state.hotbar.forEach((id, idx) => {
+            const item = getItem(id);
+            const btn = document.createElement('button');
+            btn.className = `hotbar-slot rounded-xl relative flex flex-col items-center justify-center shrink-0 ${idx === state.selectedSlot ? 'selected' : ''}`;
+            btn.innerHTML = `
+                <span class="absolute top-0.5 left-1.5 text-[9px] text-amber-100/60 font-bold">${idx + 1}</span>
+                <span class="text-xl leading-none">${item ? item.icon : ''}</span>
+                <span class="absolute bottom-0.5 right-1.5 text-[9px] text-amber-200 font-bold">${item ? item.count : ''}</span>
+            `;
+            btn.addEventListener('click', () => selectSlot(idx));
+            c.appendChild(btn);
+        });
+        const sel = getItem(state.hotbar[state.selectedSlot]);
+        const lbl = document.getElementById('selected-item-label');
+        if (sel) {
+            lbl.textContent = `${sel.icon} ${sel.name} — ${sel.desc}`;
+            lbl.classList.remove('hidden');
+        } else { lbl.classList.add('hidden'); }
+    }
+
+    function selectSlot(idx) {
+        state.selectedSlot = idx;
+        state.pickupMode = false;
+        document.getElementById('btn-pickup-mode').classList.remove('active');
+        renderHotbar();
+        updateHeldItemMesh();
+        updateGhostMesh();
+    }
+
+    function renderInventory() {
+        const grid = document.getElementById('inventory-grid');
+        grid.innerHTML = '';
+        const list = ITEMS.filter(i => state.activeCat === 'all' || i.cat === state.activeCat);
+        list.forEach(item => {
+            const card = document.createElement('button');
+            card.className = 'glass-btn rounded-2xl p-3 flex flex-col items-start text-left gap-1.5';
+            card.innerHTML = `
+                <div class="w-full flex justify-between items-center">
+                    <span class="text-2xl">${item.icon}</span>
+                    <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-200 font-bold">x${item.count}</span>
+                </div>
+                <div class="font-bold text-xs text-amber-100">${item.name}</div>
+                <div class="text-[10px] text-amber-100/60 leading-snug">${item.desc}</div>
+            `;
+            card.addEventListener('click', () => {
+                state.hotbar[state.selectedSlot] = item.id;
+                renderHotbar();
+                updateHeldItemMesh();
+                updateGhostMesh();
+                toggleInventory(false);
+                showToast(`[${item.name}] 핫바 ${state.selectedSlot + 1}번에 장착됨!`);
+            });
+            grid.appendChild(card);
+        });
+    }
+
+    function toggleInventory(force) {
+        state.invOpen = typeof force === 'boolean' ? force : !state.invOpen;
+        const m = document.getElementById('inventory-modal');
+        m.classList.toggle('hidden', !state.invOpen);
+        m.classList.toggle('flex', state.invOpen);
+        if (state.invOpen) renderInventory();
+    }
+
+    // 버튼 바인딩
+    document.getElementById('btn-inventory').addEventListener('click', () => toggleInventory());
+    document.getElementById('btn-close-inv').addEventListener('click', () => toggleInventory(false));
+    document.querySelectorAll('.inv-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+            document.querySelectorAll('.inv-tab').forEach(t => t.classList.remove('active'));
+            tab.classList.add('active');
+            state.activeCat = tab.dataset.cat;
+            renderInventory();
+        });
+    });
+    document.getElementById('btn-pickup-mode').addEventListener('click', () => {
+        state.pickupMode = !state.pickupMode;
+        document.getElementById('btn-pickup-mode').classList.toggle('active', state.pickupMode);
+        updateGhostMesh();
+        showToast(state.pickupMode ? '회수 모드 ON: 설치물 근처에서 [E]로 회수하세요.' : '회수 모드 OFF');
+    });
+    document.getElementById('btn-sound').addEventListener('click', () => {
+        const on = audio.toggle();
+        document.getElementById('sound-icon').className = on ? 'ph-fill ph-speaker-high text-sm text-amber-300' : 'ph ph-speaker-slash text-sm text-amber-200/80';
+        showToast(on ? '숲속 사운드가 켜졌습니다 🎧' : '사운드가 꺼졌습니다.');
+    });
+    ['day','sunset','night'].forEach(mode => {
+        document.getElementById(`btn-time-${mode}`).addEventListener('click', () => {
+            state.autoTime = false; state.timeMode = mode;
+            ['day','sunset','night','auto'].forEach(id => document.getElementById(`btn-time-${id}`).classList.toggle('active', id === mode));
+        });
+    });
+    document.getElementById('btn-time-auto').addEventListener('click', () => {
+        state.autoTime = !state.autoTime;
+        ['day','sunset','night'].forEach(id => document.getElementById(`btn-time-${id}`).classList.remove('active'));
+        document.getElementById('btn-time-auto').classList.toggle('active', state.autoTime);
+    });
+
+    // 날씨 & 계절 버튼 이벤트
+    ['clear','rain','snow','wind'].forEach(w => {
+        document.getElementById(`btn-weather-${w}`).addEventListener('click', () => applyWeather(w));
+    });
+    ['spring','summer','autumn','winter'].forEach(s => {
+        document.getElementById(`btn-season-${s}`).addEventListener('click', () => applySeason(s));
+    });
+
+    // 불멍 & 꼬치 굽기 UI 버튼 이벤트
+    document.getElementById('btn-stand-up').addEventListener('click', () => standUpFromChair());
+    document.getElementById('btn-roast-eat').addEventListener('click', () => eatRoastedItem());
+    document.getElementById('btn-roast-marshmallow').addEventListener('click', () => setRoastItem('marshmallow'));
+    document.getElementById('btn-roast-fish').addEventListener('click', () => setRoastItem('fish'));
+
+    // 상인 상점 모달 로직
+    const SHOP_PRICES = {
+        tent: 150, dome_tent: 110, tarp: 80, chair: 40, table: 65,
+        firepit: 75, lantern: 35, hammock: 70, cooler: 55, lights: 45,
+        firewood: 15, marshmallow: 20, coffee: 25, dutchoven: 90, ramen: 30, hotchoco: 20, bbq: 100
+    };
+    function renderShop() {
+        document.getElementById('shop-coin-label').textContent = `🪙 ${state.coins}G`;
+        const fishItem = getItem('fish');
+        document.getElementById('shop-fish-count').textContent = fishItem ? fishItem.count : 0;
+        const grid = document.getElementById('shop-grid');
+        grid.innerHTML = '';
+        Object.keys(SHOP_PRICES).forEach(id => {
+            const item = getItem(id);
+            if (!item) return;
+            const price = SHOP_PRICES[id];
+            const card = document.createElement('button');
+            card.className = 'glass-btn rounded-2xl p-3 flex flex-col items-start text-left gap-1.5';
+            card.innerHTML = `
+                <div class="w-full flex justify-between items-center">
+                    <span class="text-2xl">${item.icon}</span>
+                    <span class="text-[11px] px-2 py-0.5 rounded-full bg-yellow-500/20 text-yellow-200 font-bold">${price}G</span>
+                </div>
+                <div class="font-bold text-xs text-amber-100">${item.name}</div>
+                <div class="text-[10px] text-amber-100/60">보유: ${item.count}개</div>
+            `;
+            card.addEventListener('click', () => {
+                if (state.coins < price) { showToast('골드가 부족합니다! 생선을 잡아 상인에게 파세요 🐟'); return; }
+                state.coins -= price;
+                item.count++;
+                audio.playChime();
+                updateStatsUI(); renderHotbar(); renderShop();
+                showToast(`[${item.name}] 구매 완료! (-${price}G)`);
+            });
+            grid.appendChild(card);
+        });
+    }
+    function toggleShop(force) {
+        state.shopOpen = typeof force === 'boolean' ? force : !state.shopOpen;
+        const m = document.getElementById('shop-modal');
+        m.classList.toggle('hidden', !state.shopOpen);
+        m.classList.toggle('flex', state.shopOpen);
+        if (state.shopOpen) renderShop();
+    }
+    document.getElementById('btn-close-shop').addEventListener('click', () => toggleShop(false));
+    document.getElementById('btn-sell-one-fish').addEventListener('click', () => {
+        const f = getItem('fish');
+        if (!f || f.count <= 0) { showToast('팔 생선이 없습니다.'); return; }
+        f.count--; state.coins += 45;
+        audio.playChime(); updateStatsUI(); renderHotbar(); renderShop();
+        showToast('생선 1마리를 45G에 판매했습니다! 🪙');
+    });
+    document.getElementById('btn-sell-all-fish').addEventListener('click', () => {
+        const f = getItem('fish');
+        if (!f || f.count <= 0) { showToast('팔 생선이 없습니다.'); return; }
+        const earn = f.count * 45;
+        const n = f.count;
+        f.count = 0; state.coins += earn;
+        audio.playChime(); updateStatsUI(); renderHotbar(); renderShop();
+        showToast(`생선 ${n}마리를 ${earn}G에 모두 판매했습니다! 🪙`);
+    });
+
+    // 내 텐트 내부 꾸미기 모달 로직
+    function renderTentDeco() {
+        if (!state.activeTent) return;
+        ensureTentDeco(state.activeTent);
+        const list = document.getElementById('tent-deco-list');
+        list.innerHTML = '';
+        TENT_DECOS.forEach(deco => {
+            const on = !!state.activeTent.userData.deco[deco.id];
+            const btn = document.createElement('button');
+            btn.className = `glass-btn rounded-2xl p-3 flex flex-col items-start text-left gap-1.5 ${on ? 'active' : ''}`;
+            btn.innerHTML = `
+                <div class="w-full flex justify-between items-center">
+                    <span class="text-2xl">${deco.icon}</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full ${on ? 'bg-emerald-500/30 text-emerald-200' : 'bg-white/10 text-amber-100/60'} font-bold">${on ? '배치됨' : '미배치'}</span>
+                </div>
+                <div class="font-bold text-xs text-amber-100">${deco.name}</div>
+                <div class="text-[10px] text-amber-100/60">${deco.desc}</div>
+            `;
+            btn.addEventListener('click', () => {
+                state.activeTent.userData.deco[deco.id] = !on;
+                applyTentDeco(state.activeTent);
+                audio.playChime();
+                renderTentDeco();
+            });
+            list.appendChild(btn);
+        });
+    }
+    function toggleTentDeco(force, tent = null) {
+        if (tent) state.activeTent = tent;
+        state.tentDecoOpen = typeof force === 'boolean' ? force : !state.tentDecoOpen;
+        const m = document.getElementById('tent-deco-modal');
+        m.classList.toggle('hidden', !state.tentDecoOpen);
+        m.classList.toggle('flex', state.tentDecoOpen);
+        if (state.tentDecoOpen) renderTentDeco();
+    }
+    document.getElementById('btn-close-tent-deco').addEventListener('click', () => toggleTentDeco(false));
+
+    // 방문객 NPC 상호작용 모달 로직
+    function updateNpcModal() {
+        const v = state.activeNpc;
+        if (!v) return;
+        document.getElementById('npc-name').textContent = `캠퍼 ${v.userData.name}`;
+        const aff = v.userData.affinity || 0;
+        const mood = aff >= 3 ? '단골 친구 💖' : (aff >= 1 ? '친해짐 😊' : '반가움 🙂');
+        document.getElementById('npc-mood').textContent = `친밀도: ${aff} (${mood})`;
+    }
+    function toggleNpcModal(force, npc = null) {
+        if (npc) state.activeNpc = npc;
+        state.npcOpen = typeof force === 'boolean' ? force : !state.npcOpen;
+        const m = document.getElementById('npc-modal');
+        m.classList.toggle('hidden', !state.npcOpen);
+        m.classList.toggle('flex', state.npcOpen);
+        if (state.npcOpen && state.activeNpc) {
+            updateNpcModal();
+            document.getElementById('npc-dialog').textContent = `"${VISITOR_LINES[Math.floor(Math.random() * VISITOR_LINES.length)]}"`;
+        }
+    }
+    document.getElementById('btn-close-npc').addEventListener('click', () => toggleNpcModal(false));
+    document.getElementById('btn-npc-chat').addEventListener('click', () => {
+        if (!state.activeNpc) return;
+        state.activeNpc.userData.affinity = (state.activeNpc.userData.affinity || 0) + 1;
+        state.healing += 8;
+        audio.playChime(); updateStatsUI(); updateNpcModal();
+        document.getElementById('npc-dialog').textContent = `"${VISITOR_LINES[Math.floor(Math.random() * VISITOR_LINES.length)]}"`;
+        showToast(`${state.activeNpc.userData.name}와(과) 즐겁게 대화했습니다! (힐링 +8)`);
+    });
+    document.getElementById('btn-npc-marshmallow').addEventListener('click', () => {
+        const m = getItem('marshmallow');
+        if (!m || m.count <= 0) { showToast('선물할 마시멜로가 없습니다.'); return; }
+        m.count--;
+        state.activeNpc.userData.affinity = (state.activeNpc.userData.affinity || 0) + 2;
+        state.coins += 20; state.healing += 10;
+        audio.playChime(); updateStatsUI(); renderHotbar(); updateNpcModal();
+        document.getElementById('npc-dialog').textContent = '"우와, 달콤한 마시멜로네요! 정말 고마워요, 여기 답례로 조금 드릴게요!"';
+        showToast(`마시멜로 선물 성공! (+20G, 친밀도↑)`);
+    });
+    document.getElementById('btn-npc-coffee').addEventListener('click', () => {
+        const c = getItem('coffee');
+        if (!c || c.count <= 0) { showToast('나눌 커피가 없습니다.'); return; }
+        c.count--;
+        state.activeNpc.userData.affinity = (state.activeNpc.userData.affinity || 0) + 2;
+        state.coins += 25; state.healing += 15; state.warmth += 10;
+        audio.playChime(); updateStatsUI(); renderHotbar(); updateNpcModal();
+        document.getElementById('npc-dialog').textContent = '"향긋한 핸드드립 커피네요! 덕분에 몸이 사르르 녹아요 ☕"';
+        showToast(`커피 나눔 성공! (+25G, 힐링 +15)`);
+    });
+
+    // 낚시 타이밍 미니게임 로직
+    function startFishingMinigame() {
+        state.fishingActive = true;
+        state.fishPointer = 0;
+        state.fishDir = 1;
+        state.fishZoneStart = 20 + Math.random() * 52;
+        state.fishZoneWidth = 18 + Math.random() * 8;
+        state.fishSpeed = 1.15 + Math.random() * 0.55;
+        const zoneEl = document.getElementById('fish-target-zone');
+        zoneEl.style.left = state.fishZoneStart + '%';
+        zoneEl.style.width = state.fishZoneWidth + '%';
+        document.getElementById('fishing-ui').classList.remove('hidden');
+        audio.playSplash();
+        showToast('입질이 왔어요! 초록 구간에서 E 또는 Space로 챔질하세요! 🎣');
+    }
+    function stopFishingMinigame() {
+        state.fishingActive = false;
+        document.getElementById('fishing-ui').classList.add('hidden');
+    }
+    function attemptCatchFish() {
+        if (!state.fishingActive) return;
+        const p = state.fishPointer;
+        const hit = p >= state.fishZoneStart && p <= state.fishZoneStart + state.fishZoneWidth;
+        stopFishingMinigame();
+        if (hit) {
+            const catchList = ['송어', '피라미', '은빛 붕어', '황금 잉어'];
+            const fish = catchList[Math.floor(Math.random() * catchList.length)];
+            const fishItem = getItem('fish');
+            if (fishItem) fishItem.count++;
+            state.healing += 14; state.hunger += 8;
+            audio.playChime(); updateStatsUI(); renderHotbar();
+            showToast(`나이스 챔질! [${fish}]를 낚아 가방에 넣었습니다! 🐟`);
+        } else {
+            showToast('아쉽네요! 물고기가 미끼만 먹고 도망갔습니다 💦');
+        }
+    }
+    document.getElementById('btn-catch-fish').addEventListener('click', attemptCatchFish);
+    document.getElementById('btn-cancel-fish').addEventListener('click', stopFishingMinigame);
+
+    function setRoastItem(type) {
+        if (type === 'fish') {
+            const fishItem = getItem('fish');
+            if (!fishItem || fishItem.count <= 0) {
+                showToast('구울 생선이 없습니다! 호수에서 낚시해보세요 🎣');
+                return;
+            }
+        }
+        state.roastItem = type;
+        state.roastProgress = 0;
+        resetRoastTexture();
+        roastMarshmallowMesh.visible = (type === 'marshmallow');
+        roastFishMesh.visible = (type === 'fish');
+        document.getElementById('btn-roast-marshmallow').classList.toggle('active', type === 'marshmallow');
+        document.getElementById('btn-roast-fish').classList.toggle('active', type === 'fish');
+        document.getElementById('roast-title').textContent = type === 'marshmallow' ? '불멍 & 마시멜로 굽기' : '불멍 & 잡은 생선 굽기';
+        updateRoastUI();
+    }
+
+    function updateRoastUI() {
+        const fishItem = getItem('fish');
+        document.getElementById('roast-fish-count').textContent = fishItem ? fishItem.count : 0;
+        const avg = roastZones.reduce((a, b) => a + b, 0) / roastZones.length;
+        const max = Math.max(...roastZones);
+        const lbl = document.getElementById('roast-status-label');
+        if (max < 0.25) {
+            lbl.textContent = '불꽃 쪽으로 가까이 가져가 ←/→ 로 돌려 구워보세요';
+            lbl.className = 'text-xs text-amber-100/80 font-medium';
+        } else if (max < 0.85 && avg >= 0.3) {
+            lbl.textContent = '✨ 골고루 노릇노릇! 지금 먹기 딱 좋아요';
+            lbl.className = 'text-xs text-amber-300 font-bold';
+        } else if (max >= 0.85) {
+            lbl.textContent = '🔥 앗! 한쪽이 타기 시작했어요! 빨리 돌리세요!';
+            lbl.className = 'text-xs text-rose-400 font-bold';
+        } else {
+            lbl.textContent = '노릇하게 익어가는 중... ←/→ 로 돌려주세요';
+            lbl.className = 'text-xs text-amber-200 font-medium';
+        }
+    }
+
+    function sitOnChair(chair) {
+        const fire = state.firepits.reduce((a, b) =>
+            a.position.distanceTo(chair.position) < b.position.distanceTo(chair.position) ? a : b
+        );
+        state.isSitting = true;
+        state.sitChair = chair;
+        state.sitFire = fire;
+        state.roastProgress = 0;
+        state.roastOffset = { x: 0, y: 0.15, z: 0 };
+        state.roastRot = 0;
+        player.position.set(chair.position.x, 0, chair.position.z);
+        player.lookAt(fire.position.x, 0, fire.position.z);
+        player.visible = false; // 1인칭 시점에서는 캐릭터 숨김
+        roastStickGroup.visible = true;
+        setRoastItem(state.roastItem);
+        document.getElementById('roast-ui').classList.remove('hidden');
+        document.getElementById('interact-hint').classList.add('hidden');
+        showToast('1인칭 불멍 모드! WASD와 ←/→로 꼬치를 돌려 구워보세요 🔥');
+    }
+
+    function standUpFromChair() {
+        state.isSitting = false;
+        state.sitChair = null;
+        state.sitFire = null;
+        player.visible = true; // 캐릭터 다시 표시
+        roastStickGroup.visible = false;
+        leftLeg.rotation.x = 0; rightLeg.rotation.x = 0;
+        document.getElementById('roast-ui').classList.add('hidden');
+        showToast('의자에서 일어났습니다.');
+    }
+
+    function eatRoastedItem() {
+        const avg = roastZones.reduce((a, b) => a + b, 0) / roastZones.length;
+        const max = Math.max(...roastZones);
+        const isFish = state.roastItem === 'fish';
+        if (isFish) {
+            const fishItem = getItem('fish');
+            if (!fishItem || fishItem.count <= 0) { showToast('먹을 생선이 없습니다.'); return; }
+            fishItem.count--;
+        } else {
+            const mItem = getItem('marshmallow');
+            if (mItem && mItem.count > 0) mItem.count--;
+        }
+
+        if (avg >= 0.3 && max < 0.9) {
+            state.hunger += isFish ? 34 : 22;
+            state.healing += isFish ? 28 : 24;
+            state.warmth += 15;
+            showToast(isFish ? '겉바속촉 완벽한 생선구이 한입! 😋✨' : '노릇노릇 완벽한 마시멜로 한입! 😋✨');
+        } else if (max < 0.3) {
+            state.hunger += 8; state.healing += 5;
+            showToast('아직 덜 익었지만 한입 먹었습니다!');
+        } else {
+            state.hunger += 5; state.healing -= 4;
+            showToast('앗, 살짝 탔어요! 다음엔 돌려가며 구워보세요 🔥');
+        }
+        state.roastProgress = 0;
+        resetRoastTexture();
+        audio.playChime();
+        updateStatsUI();
+        renderHotbar();
+        updateRoastUI();
+        if (isFish && getItem('fish').count <= 0) setRoastItem('marshmallow');
+    }
+
+    /**
+     * ============================================================
+     * 7. 입력(키보드/마우스/터치), 카메라 컨트롤 & 헬퍼 함수
+     * ============================================================
+     */
+    const keys = {};
+    const joyVec = { x: 0, y: 0 };
+    const camCtrl = { theta: 0, phi: 1.05, radius: 7.2, dragging: false, lastX: 0, lastY: 0 };
+    let velY = 0;
+    let isGrounded = true;
+
+    function getNearest(list, maxDist) {
+        let best = null, bestD = maxDist;
+        list.forEach(obj => {
+            const d = obj.position.distanceTo(player.position);
+            if (d < bestD) { bestD = d; best = obj; }
+        });
+        return best;
+    }
+
+    function getNearestChairNearFire() {
+        const chairs = state.placedObjects.filter(o => o.userData.id === 'chair');
+        const chair = getNearest(chairs, 2.4);
+        if (!chair) return null;
+        const nearFire = state.firepits.some(fp => fp.position.distanceTo(chair.position) < 4.5);
+        return nearFire ? chair : null;
+    }
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        keys[k] = true;
+        if (state.fishingActive && (k === ' ' || k === 'e')) {
+            e.preventDefault();
+            attemptCatchFish();
+            return;
+        }
+        if (k === ' ' && isGrounded && !state.isSitting && !state.invOpen && !state.shopOpen && !state.tentDecoOpen && !state.npcOpen) {
+            velY = 7.4; isGrounded = false;
+        }
+        if (k === 'e') triggerInteract();
+        if (k === 'q' && state.isSitting) standUpFromChair();
+        if (k === 'i') toggleInventory();
+        if (k === 'escape') {
+            if (state.invOpen) toggleInventory(false);
+            if (state.shopOpen) toggleShop(false);
+            if (state.tentDecoOpen) toggleTentDeco(false);
+            if (state.npcOpen) toggleNpcModal(false);
+            if (state.fishingActive) stopFishingMinigame();
+        }
+        if (['1','2','3','4','5','6','7','8'].includes(k)) {
+            if (state.isSitting) {
+                if (k === '1') setRoastItem('marshmallow');
+                if (k === '2') setRoastItem('fish');
+            } else {
+                selectSlot(parseInt(k, 10) - 1);
+            }
+        }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+    // 마우스 드래그 카메라 회전 & 휠 줌
+    renderer.domElement.addEventListener('mousedown', (e) => {
+        if (e.button === 0) {
+            camCtrl.dragging = true; camCtrl.lastX = e.clientX; camCtrl.lastY = e.clientY;
+        }
+    });
+    // 우클릭으로 설치만 실행 & 기본 컨텍스트 메뉴 방지
+    function triggerPlaceOnly() {
+        if (state.invOpen || state.shopOpen || state.tentDecoOpen || state.npcOpen || state.isSitting || state.fishingActive || state.pickupMode) return;
+        const item = getItem(state.hotbar[state.selectedSlot]);
+        if (!item || !item.placeable || !ghostMesh) return;
+        if (item.count <= 0) { showToast('보유 수량이 부족합니다.'); return; }
+        const obj = buildCampingObject(item.id);
+        obj.position.copy(ghostMesh.position);
+        obj.rotation.y = player.rotation.y;
+        scene.add(obj);
+        state.placedObjects.push(obj);
+        syncVisitorsWithTents();
+        item.count--;
+        renderHotbar(); audio.playChime();
+        showToast(`[${item.name}] 설치 완료! ✨`);
+    }
+    renderer.domElement.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        triggerPlaceOnly();
+    });
+    window.addEventListener('mouseup', () => { camCtrl.dragging = false; });
+    window.addEventListener('mousemove', (e) => {
+        if (!camCtrl.dragging || state.isSitting) return;
+        const dx = e.clientX - camCtrl.lastX, dy = e.clientY - camCtrl.lastY;
+        camCtrl.lastX = e.clientX; camCtrl.lastY = e.clientY;
+        camCtrl.theta -= dx * 0.007;
+        camCtrl.phi = Math.max(0.35, Math.min(1.42, camCtrl.phi - dy * 0.007));
+    });
+    renderer.domElement.addEventListener('wheel', (e) => {
+        if (state.isSitting) return;
+        camCtrl.radius = Math.max(3.5, Math.min(15, camCtrl.radius + e.deltaY * 0.005));
+    }, { passive: true });
+
+    // 모바일 조이스틱 & 버튼
+    const joyZone = document.getElementById('joystick-zone');
+    const joyKnob = document.getElementById('joystick-knob');
+    if (joyZone && joyKnob) {
+        let joyActive = false;
+        const updateJoy = (t) => {
+            const rect = joyZone.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+            const maxR = rect.width * 0.36;
+            let dx = t.clientX - cx, dy = t.clientY - cy;
+            const dist = Math.hypot(dx, dy);
+            if (dist > maxR) { dx = dx / dist * maxR; dy = dy / dist * maxR; }
+            joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+            joyVec.x = dx / maxR; joyVec.y = dy / maxR;
+        };
+        joyZone.addEventListener('touchstart', (e) => { joyActive = true; updateJoy(e.touches[0]); }, { passive: true });
+        joyZone.addEventListener('touchmove', (e) => { if (joyActive) updateJoy(e.touches[0]); }, { passive: true });
+        const resetJoy = () => { joyActive = false; joyVec.x = 0; joyVec.y = 0; joyKnob.style.transform = 'translate(0px, 0px)'; };
+        joyZone.addEventListener('touchend', resetJoy);
+        joyZone.addEventListener('touchcancel', resetJoy);
+    }
+    const mobInteract = document.getElementById('btn-mobile-interact');
+    if (mobInteract) mobInteract.addEventListener('click', triggerInteract);
+    const mobJump = document.getElementById('btn-mobile-jump');
+    if (mobJump) mobJump.addEventListener('click', () => {
+        if (isGrounded && !state.isSitting) { velY = 7.4; isGrounded = false; }
+    });
+
+    function triggerInteract() {
+        if (state.invOpen || state.shopOpen || state.tentDecoOpen || state.npcOpen) return;
+        if (state.fishingActive) { attemptCatchFish(); return; }
+        if (state.isSitting) { eatRoastedItem(); return; }
+
+        // -1) 상인 NPC 근처면 상점 열기
+        if (merchant.position.distanceTo(player.position) < 3.4) {
+            toggleShop(true);
+            return;
+        }
+
+        // -0.5) 방문객 NPC 근처면 대화/선물 열기
+        const nearNpc = getNearest(state.visitors, 2.8);
+        if (nearNpc && !state.pickupMode && !(getItem(state.hotbar[state.selectedSlot])?.placeable)) {
+            toggleNpcModal(true, nearNpc);
+            return;
+        }
+
+        // 0) 모닥불 근처 의자가 있으면 앉아서 불멍하기
+        const nearChair = getNearestChairNearFire();
+        if (nearChair && !state.pickupMode) {
+            sitOnChair(nearChair);
+            return;
+        }
+
+        // 0-1) 설치된 내 텐트 근처면 내부 꾸미기 열기
+        const nearTent = state.placedObjects.find(o =>
+            (o.userData.id === 'tent' || o.userData.id === 'dome_tent') &&
+            o.position.distanceTo(player.position) < 3.2
+        );
+        if (nearTent && !state.pickupMode && !(getItem(state.hotbar[state.selectedSlot])?.placeable)) {
+            toggleTentDeco(true, nearTent);
+            return;
+        }
+
+        // 1) 회수 모드일 때
+        if (state.pickupMode) {
+            const obj = getNearest(state.placedObjects, 3.2);
+            if (obj) {
+                scene.remove(obj);
+                state.placedObjects = state.placedObjects.filter(o => o !== obj);
+                state.firepits = state.firepits.filter(o => o !== obj);
+                syncVisitorsWithTents();
+                const item = getItem(obj.userData.id);
+                if (item) item.count++;
+                renderHotbar(); audio.playChime();
+                showToast(`[${item ? item.name : '아이템'}] 회수했습니다.`);
+            }
+            return;
+        }
+
+        const item = getItem(state.hotbar[state.selectedSlot]);
+        if (!item) return;
+
+        // 2) 설치 가능한 장비라면 고스트 위치에 설치
+        if (item.placeable && ghostMesh) {
+            if (item.count <= 0) { showToast('보유 수량이 부족합니다.'); return; }
+            const obj = buildCampingObject(item.id);
+            obj.position.copy(ghostMesh.position);
+            obj.rotation.y = player.rotation.y;
+            scene.add(obj);
+            state.placedObjects.push(obj);
+            syncVisitorsWithTents();
+            item.count--;
+            renderHotbar(); audio.playChime();
+            showToast(`[${item.name}] 설치 완료! ✨`);
+            return;
+        }
+
+        // 3) 도구 & 채집류
+        if (item.id === 'axe') {
+            state.swingTimer = 0.35; audio.playChop();
+            const nearTree = getNearest(state.trees, 3.2);
+            if (nearTree) {
+                const wood = getItem('firewood');
+                wood.count += 2;
+                updateStatsUI(); renderHotbar();
+                showToast('탁! 장작 2개를 획득했습니다 🪵');
+            } else {
+                showToast('나무 근처에서 도끼를 휘둘러보세요.');
+            }
+            return;
+        }
+        if (item.id === 'firewood') {
+            const nearFire = getNearest(state.firepits, 3.5);
+            if (nearFire && item.count > 0) {
+                item.count--;
+                nearFire.userData.boost = 1.8;
+                state.warmth += 20;
+                updateStatsUI(); renderHotbar(); audio.playChime();
+                showToast('화롯대에 장작을 넣었습니다! 불꽃 활활 🔥');
+            } else {
+                showToast('화롯대 근처에서 사용하세요.');
+            }
+            return;
+        }
+        if (item.id === 'rod') {
+            const distLake = player.position.distanceTo(lakeCenter);
+            if (distLake < lakeRadius + 3.5) {
+                startFishingMinigame();
+            } else {
+                showToast('호숫가로 다가가서 낚시를 시도하세요.');
+            }
+            return;
+        }
+        if (item.id === 'guitar') {
+            audio.playGuitarChord();
+            state.healing += 12;
+            updateStatsUI();
+            showToast('잔잔한 통기타 선율이 숲에 울려 퍼집니다 🎸♪');
+            return;
+        }
+        if (item.id === 'shovel') {
+            state.swingTimer = 0.3; audio.playChop();
+            showToast('캠핑장 주변 바닥을 말끔히 정돈했습니다.');
+            return;
+        }
+
+        // 4) 요리 / 식사류
+        if (item.cat === 'food' && item.count > 0) {
+            item.count--;
+            state.hunger += item.hunger || 15;
+            state.healing += item.healing || 15;
+            state.warmth += item.warmth || 10;
+            updateStatsUI(); renderHotbar(); audio.playChime();
+            showToast(`[${item.name}] 맛있게 즐겼습니다! 😋`);
+        }
+    }
+
+    /**
+     * ============================================================
+     * 9. 메인 애니메이션 루프
+     * ============================================================
+     */
+    const clock = new THREE.Clock();
+
+    function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const elapsed = clock.getElapsedTime();
+
+        // 0) 의자에 앉아 불멍 & 꼬치 굽기 모드
+        if (state.isSitting && state.sitFire && state.sitChair) {
+            const firePos = state.sitFire.position;
+            const chairPos = state.sitChair.position;
+            const dir = new THREE.Vector3().subVectors(firePos, chairPos).normalize();
+            const right = new THREE.Vector3(-dir.z, 0, dir.x);
+
+            // WASD로 꼬치 위치 조종 (앞뒤 거리 / 좌우 이동)
+            if (keys['w']) state.roastOffset.z = Math.min(0.65, state.roastOffset.z + dt * 1.1);
+            if (keys['s']) state.roastOffset.z = Math.max(-0.55, state.roastOffset.z - dt * 1.1);
+            if (keys['a']) state.roastOffset.x = Math.max(-0.6, state.roastOffset.x - dt * 1.1);
+            if (keys['d']) state.roastOffset.x = Math.min(0.6, state.roastOffset.x + dt * 1.1);
+            // 화살표 좌/우로 꼬치 돌리기
+            if (keys['arrowleft']) state.roastRot += dt * 3.8;
+            if (keys['arrowright']) state.roastRot -= dt * 3.8;
+
+            const basePos = new THREE.Vector3().copy(chairPos).addScaledVector(dir, 0.72).add(new THREE.Vector3(0, 1.0, 0));
+            roastStickGroup.position.copy(basePos)
+                .addScaledVector(right, state.roastOffset.x)
+                .addScaledVector(dir, state.roastOffset.z);
+            roastStickGroup.lookAt(firePos.x, 0.58, firePos.z);
+            roastStickGroup.rotateZ(state.roastRot);
+
+            // 불꽃과의 거리 및 방향(아랫면 기준)에 따른 부분별 노릇해짐 진행
+            const tipPos = new THREE.Vector3(0, 0, 1.25).applyMatrix4(roastStickGroup.matrixWorld);
+            const distToFire = tipPos.distanceTo(new THREE.Vector3(firePos.x, 0.6, firePos.z));
+            if (distToFire < 1.55) {
+                const heat = (1.6 - distToFire) * 0.28 * dt;
+                // 꼬치 회전각(roastRot)에 따라 현재 불꽃을 향하는 텍스처 구간 계산
+                const normRot = ((-state.roastRot) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+                const centerIdx = Math.floor((normRot / (Math.PI * 2)) * roastZones.length);
+                for (let offset = -5; offset <= 5; offset++) {
+                    const idx = (centerIdx + offset + roastZones.length) % roastZones.length;
+                    const falloff = Math.cos((offset / 5.5) * (Math.PI / 2));
+                    roastZones[idx] = Math.min(1, roastZones[idx] + heat * falloff);
+                }
+                state.roastProgress = (roastZones.reduce((a, b) => a + b, 0) / roastZones.length) * 100;
+                drawRoastTexture();
+                updateRoastUI();
+            }
+
+            // 1인칭 불멍 시점 카메라 (의자에 앉은 눈높이에서 모닥불 정면 응시)
+            const camTarget = new THREE.Vector3().copy(firePos).add(new THREE.Vector3(0, 0.55, 0));
+            const desiredCam = new THREE.Vector3().copy(chairPos).add(new THREE.Vector3(0, 1.22, 0));
+            camera.position.lerp(desiredCam, dt * 6.0);
+            camera.lookAt(camTarget);
+
+            // 화롯대 애니메이션 & 회복
+            state.firepits.forEach(fp => {
+                const drain = state.weather === 'rain' ? 0.05 : 0.025;
+                fp.userData.boost = Math.max(0.0, (fp.userData.boost ?? 1.0) - dt * drain);
+                const b = fp.userData.boost;
+                fp.userData.flames.forEach((f, idx) => {
+                    f.visible = b > 0.05;
+                    f.scale.set(b, b * (0.9 + Math.sin(elapsed * 11 + idx) * 0.2), b);
+                });
+                fp.userData.light.intensity = b > 0.05 ? b * (2.8 + Math.sin(elapsed * 14) * 0.3) : 0;
+            });
+            state.warmth += 2.5 * dt; state.healing += 1.2 * dt;
+            if (Math.floor(elapsed * 2) % 2 === 0) updateStatsUI();
+            renderer.render(scene, camera);
+            return;
+        }
+
+        // 1) 캐릭터 이동
+        let moveX = 0, moveZ = 0;
+        if (!state.invOpen && !state.npcOpen && !state.fishingActive) {
+            if (keys['w'] || keys['arrowup']) moveZ -= 1;
+            if (keys['s'] || keys['arrowdown']) moveZ += 1;
+            if (keys['a'] || keys['arrowleft']) moveX -= 1;
+            if (keys['d'] || keys['arrowright']) moveX += 1;
+            moveX += joyVec.x;
+            moveZ += joyVec.y;
+        }
+        const isMoving = Math.hypot(moveX, moveZ) > 0.08;
+        const speed = (keys['shift'] ? 8.2 : 5.0);
+
+        if (isMoving) {
+            const len = Math.hypot(moveX, moveZ);
+            moveX /= len; moveZ /= len;
+            // 카메라 방향 기준 이동 벡터 변환
+            const sin = Math.sin(camCtrl.theta), cos = Math.cos(camCtrl.theta);
+            const wx = moveX * cos + moveZ * sin;
+            const wz = -moveX * sin + moveZ * cos;
+            player.position.x = Math.max(-45, Math.min(45, player.position.x + wx * speed * dt));
+            player.position.z = Math.max(-45, Math.min(45, player.position.z + wz * speed * dt));
+            player.rotation.y = Math.atan2(wx, wz);
+
+            // 걷기 애니메이션
+            const swing = Math.sin(elapsed * (keys['shift'] ? 14 : 9)) * 0.55;
+            leftLeg.rotation.x = swing; rightLeg.rotation.x = -swing;
+            leftArm.rotation.x = -swing * 0.7;
+            if (state.swingTimer <= 0) rightArm.rotation.x = swing * 0.7;
+        } else {
+            leftLeg.rotation.x *= 0.82; rightLeg.rotation.x *= 0.82;
+            leftArm.rotation.x *= 0.82;
+            if (state.swingTimer <= 0) rightArm.rotation.x *= 0.82;
+        }
+
+        // 점프 & 중력
+        velY -= 19.6 * dt;
+        player.position.y += velY * dt;
+        if (player.position.y <= 0) { player.position.y = 0; velY = 0; isGrounded = true; }
+
+        // 도구 휘두르기 애니메이션
+        if (state.swingTimer > 0) {
+            state.swingTimer -= dt;
+            rightArm.rotation.x = -1.6 + Math.sin(state.swingTimer * 18) * 1.1;
+        }
+
+        // 2) 고스트 미리보기 위치 (캐릭터 앞 2.8m)
+        if (ghostMesh) {
+            const dist = 2.8;
+            ghostMesh.position.set(
+                player.position.x + Math.sin(player.rotation.y) * dist,
+                0,
+                player.position.z + Math.cos(player.rotation.y) * dist
+            );
+            ghostMesh.rotation.y = player.rotation.y;
+        }
+
+        // 3) 3인칭 추적 카메라
+        const targetPos = new THREE.Vector3(player.position.x, player.position.y + 1.35, player.position.z);
+        camera.position.x = targetPos.x + camCtrl.radius * Math.sin(camCtrl.phi) * Math.sin(camCtrl.theta);
+        camera.position.y = targetPos.y + camCtrl.radius * Math.cos(camCtrl.phi);
+        camera.position.z = targetPos.z + camCtrl.radius * Math.sin(camCtrl.phi) * Math.cos(camCtrl.theta);
+        camera.lookAt(targetPos);
+
+        // 4) 시간대 전환 보간
+        if (state.autoTime) {
+            state.timeProgress = (state.timeProgress + dt * 0.02) % 1;
+            state.timeMode = state.timeProgress < 0.35 ? 'day' : (state.timeProgress < 0.65 ? 'sunset' : 'night');
+        }
+        const tp = timePresets[state.timeMode];
+        scene.background.lerp(new THREE.Color(tp.sky), dt * 1.5);
+        scene.fog.color.lerp(new THREE.Color(tp.fog), dt * 1.5);
+        sunLight.color.lerp(new THREE.Color(tp.sun), dt * 1.5);
+        sunLight.intensity += (tp.sunI - sunLight.intensity) * dt * 1.5;
+        hemiLight.intensity += (tp.hI - hemiLight.intensity) * dt * 1.5;
+        starMat.opacity += (tp.star - starMat.opacity) * dt * 1.5;
+
+        // 4-1) 날씨(비, 눈, 바람) 파티클 업데이트
+        if (state.weather !== 'clear') {
+            const pArr = weatherParticles.geometry.attributes.position.array;
+            for (let i = 0; i < WEATHER_COUNT; i++) {
+                const ix = i * 3, iy = i * 3 + 1, iz = i * 3 + 2;
+                if (state.weather === 'rain') {
+                    pArr[iy] -= 18 * dt;
+                    pArr[ix] -= 1.8 * dt;
+                } else if (state.weather === 'snow') {
+                    pArr[iy] -= 2.6 * dt;
+                    pArr[ix] += Math.sin(elapsed + i) * 0.8 * dt;
+                    pArr[iz] += Math.cos(elapsed + i * 0.5) * 0.5 * dt;
+                } else if (state.weather === 'wind') {
+                    pArr[ix] += 10.5 * dt;
+                    pArr[iy] -= 1.4 * dt;
+                    pArr[iz] += Math.sin(elapsed * 2 + i) * 2.2 * dt;
+                }
+                if (pArr[iy] < 0) pArr[iy] = 20;
+                if (pArr[ix] > 23) pArr[ix] = -23;
+                if (pArr[ix] < -23) pArr[ix] = 23;
+                if (pArr[iz] > 23) pArr[iz] = -23;
+                if (pArr[iz] < -23) pArr[iz] = 23;
+            }
+            weatherParticles.geometry.attributes.position.needsUpdate = true;
+            weatherParticles.position.set(player.position.x, 0, player.position.z);
+        }
+
+        // 5) 화롯대 불꽃 애니메이션 & 체온 회복
+        let nearAnyFire = false;
+        state.firepits.forEach(fp => {
+            const drain = state.weather === 'rain' ? 0.05 : 0.025;
+            fp.userData.boost = Math.max(0.0, (fp.userData.boost ?? 1.0) - dt * drain);
+            const b = fp.userData.boost;
+            fp.userData.flames.forEach((f, idx) => {
+                f.visible = b > 0.05;
+                f.scale.set(b, b * (0.9 + Math.sin(elapsed * 11 + idx) * 0.2), b);
+            });
+            fp.userData.light.intensity = b > 0.05 ? b * (2.6 + Math.sin(elapsed * 14) * 0.3) : 0;
+            if (b > 0.05 && fp.position.distanceTo(player.position) < 4.2) nearAnyFire = true;
+        });
+
+        // 생존/힐링 게이지 자연 변화
+        state.warmth += (nearAnyFire ? 2.5 : -0.45) * dt;
+        state.hunger -= 0.22 * dt;
+        if (nearAnyFire) state.healing += 0.5 * dt;
+        if (Math.floor(elapsed * 2) % 2 === 0) updateStatsUI();
+
+        // 5-1) 캠핑장 방문객 NPC 배회 애니메이션
+        state.visitors.forEach(v => {
+            if (v.userData.wait > 0) {
+                v.userData.wait -= dt;
+                return;
+            }
+            const dist = v.position.distanceTo(v.userData.target);
+            if (dist < 0.35) {
+                const ang = Math.random() * Math.PI * 2;
+                const r = 2.6 + Math.random() * 5.8;
+                v.userData.target.set(Math.cos(ang) * r, 0, Math.sin(ang) * r);
+                v.userData.wait = 1.5 + Math.random() * 2.5;
+            } else {
+                const dir = new THREE.Vector3().subVectors(v.userData.target, v.position).normalize();
+                v.position.addScaledVector(dir, dt * 1.15);
+                v.lookAt(v.userData.target.x, 0, v.userData.target.z);
+            }
+        });
+
+        // 5-2) 낚시 미니게임 포인터 이동
+        if (state.fishingActive) {
+            state.fishPointer += state.fishDir * state.fishSpeed * dt * 65;
+            if (state.fishPointer >= 98) { state.fishPointer = 98; state.fishDir = -1; }
+            if (state.fishPointer <= 0) { state.fishPointer = 0; state.fishDir = 1; }
+            document.getElementById('fish-pointer').style.left = state.fishPointer + '%';
+        }
+
+        // 6) 상호작용 힌트 표시
+        const hintEl = document.getElementById('interact-hint');
+        const hintTxt = document.getElementById('interact-hint-text');
+        const curItem = getItem(state.hotbar[state.selectedSlot]);
+        const nearTentHint = state.placedObjects.find(o =>
+            (o.userData.id === 'tent' || o.userData.id === 'dome_tent') &&
+            o.position.distanceTo(player.position) < 3.2
+        );
+        const nearNpcHint = getNearest(state.visitors, 2.8);
+        if (state.pickupMode && getNearest(state.placedObjects, 3.2)) {
+            hintTxt.textContent = '설치물 회수하기'; hintEl.classList.remove('hidden');
+        } else if (merchant.position.distanceTo(player.position) < 3.4) {
+            hintTxt.textContent = '상인과 거래하기 (생선 판매 · 장비 구매)'; hintEl.classList.remove('hidden');
+        } else if (nearNpcHint && !state.pickupMode && !(curItem && curItem.placeable)) {
+            hintTxt.textContent = `캠퍼 ${nearNpcHint.userData.name}와(과) 대화하기`; hintEl.classList.remove('hidden');
+        } else if (getNearestChairNearFire() && !state.pickupMode) {
+            hintTxt.textContent = '의자에 앉아 불멍하기 & 꼬치 굽기'; hintEl.classList.remove('hidden');
+        } else if (nearTentHint && !state.pickupMode && !(curItem && curItem.placeable)) {
+            hintTxt.textContent = '내 텐트 내부 꾸미기'; hintEl.classList.remove('hidden');
+        } else if (curItem && curItem.placeable) {
+            hintTxt.textContent = `${curItem.name} 설치하기`; hintEl.classList.remove('hidden');
+        } else if (curItem && curItem.id === 'axe' && getNearest(state.trees, 3.2)) {
+            hintTxt.textContent = '장작 패기'; hintEl.classList.remove('hidden');
+        } else if (curItem && curItem.id === 'firewood' && nearAnyFire) {
+            hintTxt.textContent = '장작 넣기'; hintEl.classList.remove('hidden');
+        } else if (curItem && curItem.id === 'rod' && player.position.distanceTo(lakeCenter) < lakeRadius + 3.5) {
+            hintTxt.textContent = '낚시하기'; hintEl.classList.remove('hidden');
+        } else if (curItem && curItem.id === 'guitar') {
+            hintTxt.textContent = '기타 연주하기'; hintEl.classList.remove('hidden');
+        } else if (curItem && curItem.cat === 'food') {
+            hintTxt.textContent = `${curItem.name} 먹기`; hintEl.classList.remove('hidden');
+        } else {
+            hintEl.classList.add('hidden');
+        }
+
+        renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.onload = () => {
+        renderHotbar();
+        updateHeldItemMesh();
+        updateGhostMesh();
+        updateStatsUI();
+        applySeason(state.season);
+        animate();
+        showToast('WASD로 자유롭게 이동하고 I키로 가방을 열어보세요! 🏕️');
+    };
+    </script>
+</body>
+</html>

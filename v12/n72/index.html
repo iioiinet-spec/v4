@@ -1,0 +1,2056 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>코스믹 익스플로러 3D (Cosmic Explorer 3D)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #030712;
+            font-family: 'Inter', sans-serif;
+            user-select: none;
+            touch-action: none;
+        }
+        canvas#gameCanvas { display: block; width: 100vw; height: 100vh; }
+        .glass {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(56, 189, 248, 0.25);
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- 메인 3D 캔버스 -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- 중앙 조준점 (Crosshair) -->
+    <div id="crosshair" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 pointer-events-none">
+        <div class="relative w-7 h-7 flex items-center justify-center">
+            <div class="w-1 h-1 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]"></div>
+            <div class="absolute top-0 left-1/2 -translate-x-1/2 w-0.5 h-2 bg-sky-400/80 rounded-full"></div>
+            <div class="absolute bottom-0 left-1/2 -translate-x-1/2 w-0.5 h-2 bg-sky-400/80 rounded-full"></div>
+            <div class="absolute left-0 top-1/2 -translate-y-1/2 h-0.5 w-2 bg-sky-400/80 rounded-full"></div>
+            <div class="absolute right-0 top-1/2 -translate-y-1/2 h-0.5 w-2 bg-sky-400/80 rounded-full"></div>
+        </div>
+    </div>
+
+    <!-- 시작 시 닉네임 설정 모달 -->
+    <div id="nameModal" class="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="glass rounded-3xl p-6 w-full max-w-sm border border-sky-500/40 shadow-2xl text-center">
+            <h1 class="text-xl font-extrabold text-sky-400 mb-1">코스믹 익스플로러 3D</h1>
+            <p class="text-xs text-slate-400 mb-4">온라인 우주에서 사용할 파일럿 이름을 입력하세요.</p>
+            <input id="playerNameInput" type="text" maxlength="16" placeholder="닉네임 입력 (예: STAR-7)"
+                class="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white text-center focus:outline-none focus:border-sky-400 mb-3">
+            <button id="btnStartGame" class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-sm font-bold text-white shadow-lg transition">출격하기</button>
+        </div>
+    </div>
+
+    <!-- 좌측 상단: 상태 HUD -->
+    <div class="fixed top-3 left-3 z-20 flex flex-col gap-2 pointer-events-none w-56 sm:w-64">
+        <div class="glass rounded-2xl p-3 shadow-xl">
+            <div class="flex justify-between items-center mb-1.5">
+                <span id="hudShipName" class="text-xs font-extrabold text-sky-400 truncate">스타-스카우트</span>
+                <span id="hudCredits" class="text-xs font-bold text-amber-300">₡300</span>
+            </div>
+            <div class="space-y-1.5 text-[11px]">
+                <div>
+                    <div class="flex justify-between"><span>선체(Hull)</span><span id="hudHullText">100/100</span></div>
+                    <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div id="hudHullBar" class="h-full bg-emerald-400 transition-all" style="width:100%"></div></div>
+                </div>
+                <div>
+                    <div class="flex justify-between"><span>연료(Fuel)</span><span id="hudFuelText">100/100</span></div>
+                    <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div id="hudFuelBar" class="h-full bg-amber-400 transition-all" style="width:100%"></div></div>
+                </div>
+            </div>
+            <div class="mt-2 pt-2 border-t border-slate-700/70 flex justify-between text-[10px] text-slate-300">
+                <span id="hudSpeed">속도: 0</span>
+                <span id="hudPlanets">방문 행성: 0</span>
+                <span id="hudOnline" class="text-emerald-400 font-bold">온라인: 1명</span>
+            </div>
+        </div>
+        <div id="hudBossBarWrap" class="hidden glass rounded-xl p-2.5 border border-rose-500/60">
+            <div class="flex justify-between text-[11px] font-bold text-rose-400 mb-1">
+                <span id="hudBossName">BOSS</span>
+                <span id="hudBossHpText">0/0</span>
+            </div>
+            <div class="h-2 bg-slate-900 rounded-full overflow-hidden">
+                <div id="hudBossHpBar" class="h-full bg-rose-500 transition-all" style="width:100%"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 우측 상단: 버튼 & 레이더 -->
+    <div class="fixed top-3 right-3 z-20 flex flex-col items-end gap-2">
+        <div class="px-3 py-1 rounded-full glass text-[10px] font-bold text-sky-300 border border-sky-400/40 pointer-events-none">Tab 키를 눌러 조작법 확인</div>
+        <div class="flex gap-1.5 flex-wrap justify-end">
+            <button id="btnPvp" onclick="togglePvp()" class="px-3 py-1.5 rounded-xl glass text-xs font-bold text-slate-300 hover:bg-rose-500/20 transition">PvP: OFF</button>
+            <button onclick="saveGame(false)" class="px-3 py-1.5 rounded-xl glass text-xs font-bold text-emerald-300 hover:bg-emerald-500/20 transition">저장</button>
+            <button onclick="toggleHangar()" class="px-3 py-1.5 rounded-xl bg-sky-600/85 hover:bg-sky-500 text-xs font-bold text-white shadow-lg transition">격납고 (H)</button>
+        </div>
+        <div class="glass rounded-2xl p-2 shadow-xl">
+            <canvas id="radarCanvas" width="128" height="128" class="rounded-xl bg-slate-950/80"></canvas>
+            <div class="text-[10px] text-center text-slate-400 mt-1" id="hudModeLabel">우주 비행 중</div>
+        </div>
+    </div>
+
+    <!-- 중앙 알림 / 토스트 / 프롬프트 -->
+    <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none opacity-0 transition-opacity duration-300 px-4 py-2 rounded-full glass text-xs font-bold text-sky-300 shadow-2xl"></div>
+    <div id="incursionBanner" class="fixed top-28 left-1/2 -translate-x-1/2 z-40 pointer-events-none hidden px-6 py-3 rounded-2xl bg-rose-950/90 border-2 border-rose-400 text-rose-200 text-sm font-extrabold shadow-[0_0_30px_rgba(244,63,94,0.8)] animate-pulse text-center">
+        <div>⚠️ 경고: 인커젼(INCURSION) 발생!</div>
+        <div class="text-[11px] font-semibold text-amber-300 mt-0.5">두 행성이 충돌하고 있습니다! 충격 반경에서 이탈하세요!</div>
+    </div>
+    <div id="promptBadge" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-20 pointer-events-none hidden px-4 py-2 rounded-2xl bg-sky-600/90 text-white text-xs font-bold shadow-xl border border-sky-300/50"></div>
+
+    <!-- 온라인 채팅 (우측 하단) -->
+    <div id="chatBox" class="fixed bottom-14 right-3 z-20 w-64 glass rounded-2xl p-2.5 flex flex-col gap-1.5 shadow-xl hidden sm:flex">
+        <div class="flex justify-between items-center text-[10px] text-sky-300 font-bold px-1">
+            <span>실시간 우주 통신</span>
+            <div class="flex items-center gap-1.5">
+                <button id="btnChatLog" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[9px] text-slate-200">전체기록</button>
+                <span id="chatStatus" class="text-slate-400">연결 대기</span>
+            </div>
+        </div>
+        <div id="chatMessages" class="h-24 overflow-y-auto text-[11px] space-y-1 px-1 flex flex-col"></div>
+        <div class="flex gap-1">
+            <input id="chatInput" type="text" maxlength="60" placeholder="메시지 입력 (Enter)"
+                class="flex-1 px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-700 text-[11px] text-white focus:outline-none focus:border-sky-400">
+            <button id="btnSendChat" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-[11px] font-bold">전송</button>
+        </div>
+    </div>
+
+    <!-- 전체 채팅 기록 모달 -->
+    <div id="chatLogModal" class="fixed inset-0 z-40 hidden bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="glass rounded-3xl w-full max-w-lg max-h-[80vh] flex flex-col overflow-hidden border border-sky-500/40 shadow-2xl">
+            <div class="flex justify-between items-center px-5 py-3 border-b border-slate-700/80">
+                <h2 class="text-sm font-extrabold text-sky-400">전체 메시지 기록</h2>
+                <button id="btnCloseChatLog" class="px-3 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold">닫기</button>
+            </div>
+            <div id="chatLogList" class="p-4 overflow-y-auto flex-1 space-y-2 text-xs"></div>
+        </div>
+    </div>
+
+    <!-- 조작법 모달 (Tab 키로 열기/닫기) -->
+    <div id="controlsModal" class="fixed inset-0 z-40 hidden bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-none">
+        <div class="glass rounded-3xl p-5 w-full max-w-md border border-sky-500/40 shadow-2xl text-center">
+            <h2 class="text-sm font-extrabold text-sky-400 mb-3">조작법 안내</h2>
+            <p id="controlsHint" class="text-xs text-slate-200 leading-relaxed">WASD/QE 이동 · Shift 부스터 · Space 감속 · 드래그 시점회전 · 좌클릭/Z 레이저 · 우클릭 미사일 · C 트리플 플라즈마 · V EMP · B 필살기 · R 연료충전 · X 회전 회피 · F 착륙 · H 격납고</p>
+            <div class="mt-3 text-[10px] text-slate-400">Tab 키를 다시 눌러 닫기</div>
+        </div>
+    </div>
+
+    <!-- 격납고 모달 -->
+    <div id="hangarModal" class="fixed inset-0 z-30 hidden bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6">
+        <div class="glass rounded-3xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-sky-500/40">
+            <div class="flex justify-between items-center px-5 py-3 border-b border-slate-700/80">
+                <div>
+                    <h2 class="text-lg font-extrabold text-sky-400">우주 격납고 (Hangar)</h2>
+                    <p class="text-[11px] text-slate-400">보유 크레딧: <span id="hangarCredits" class="text-amber-300 font-bold">₡0</span></p>
+                </div>
+                <button onclick="toggleHangar()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold">닫기 (H)</button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 overflow-y-auto flex-1">
+                <!-- 3D 프리뷰 & 현재 기체 정보 -->
+                <div class="flex flex-col gap-3">
+                    <div class="relative rounded-2xl bg-slate-950 border border-slate-800 overflow-hidden h-48">
+                        <canvas id="hangarCanvas" class="w-full h-full"></canvas>
+                        <div class="absolute bottom-2 left-2 right-2 flex justify-between items-end pointer-events-none">
+                            <div>
+                                <div id="previewShipName" class="text-sm font-extrabold text-white"></div>
+                                <div id="previewShipStats" class="text-[10px] text-sky-300"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="glass rounded-2xl p-3 space-y-2">
+                        <div class="text-xs font-bold text-amber-300">공용 시스템 강화</div>
+                        <div id="upgradeList" class="space-y-1.5"></div>
+                    </div>
+                    <div class="glass rounded-2xl p-3 space-y-2">
+                        <div class="text-xs font-bold text-purple-300">특수 공격 해금</div>
+                        <div id="specialWeaponList" class="space-y-1.5"></div>
+                    </div>
+                    <div class="glass rounded-2xl p-3 space-y-2">
+                        <div class="text-xs font-bold text-rose-400">보스전 도전</div>
+                        <div id="bossList" class="space-y-1.5"></div>
+                    </div>
+                </div>
+                <!-- 기체 목록 (10종) -->
+                <div class="flex flex-col gap-2">
+                    <div class="text-xs font-bold text-sky-300">함선 라인업 (10종)</div>
+                    <div id="shipList" class="space-y-1.5 max-h-[60vh] overflow-y-auto pr-1"></div>
+                </div>
+                <!-- 자원 활용 & 판매 (12종) -->
+                <div class="flex flex-col gap-2">
+                    <div class="flex justify-between items-center">
+                        <span class="text-xs font-bold text-emerald-300">자원 활용 (12종)</span>
+                        <button onclick="sellAllResources()" class="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-[10px] font-bold">희귀 일괄 판매</button>
+                    </div>
+                    <div id="resourceList" class="space-y-1.5 max-h-[60vh] overflow-y-auto pr-1"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    // ====== 유틸 & 오디오 ======
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    let audioCtx = null;
+    function playTone(freq, dur = 0.08, type = 'sine', vol = 0.06) {
+        try {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + dur);
+        } catch (e) {}
+    }
+
+    let toastTimer = null;
+    function showToast(msg, warn = false) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.className = `fixed top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none transition-opacity duration-300 px-4 py-2 rounded-full glass text-xs font-bold shadow-2xl opacity-100 ${warn ? 'text-rose-300 border-rose-500/60' : 'text-sky-300 border-sky-400/50'}`;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 2600);
+    }
+
+    // ====== 10종 우주선 정의 ======
+    const SHIPS = [
+        { id: 0, name: '스타-스카우트', price: 0, speed: 60, hull: 100, shield: 50, fuel: 100, dmg: 18, color: 0x38bdf8, special: 'rapid', specialName: '래피드 버스트' },
+        { id: 1, name: '네뷸라 바이퍼', price: 450, speed: 70, hull: 120, shield: 65, fuel: 120, dmg: 22, color: 0x4ade80, special: 'spread3', specialName: '바이퍼 3연발' },
+        { id: 2, name: '오리온 호크', price: 900, speed: 78, hull: 150, shield: 85, fuel: 140, dmg: 27, color: 0xfacc15, special: 'snipe', specialName: '호크 피어싱샷' },
+        { id: 3, name: '크림슨 레이서', price: 1500, speed: 88, hull: 180, shield: 100, fuel: 160, dmg: 32, color: 0xf87171, special: 'spread5', specialName: '크림슨 팬샷' },
+        { id: 4, name: '아스트랄 윙', price: 2400, speed: 94, hull: 220, shield: 130, fuel: 190, dmg: 38, color: 0xa78bfa, special: 'nova', specialName: '아스트랄 노바' },
+        { id: 5, name: '솔라리스 코르벳', price: 3600, speed: 98, hull: 280, shield: 165, fuel: 220, dmg: 46, color: 0xfb923c, special: 'solar', specialName: '솔라 플레어' },
+        { id: 6, name: '발키리 인터셉터', price: 5200, speed: 108, hull: 330, shield: 210, fuel: 250, dmg: 55, color: 0x2dd4bf, special: 'cross', specialName: '발키리 크로스' },
+        { id: 7, name: '보이드 프레데터', price: 7500, speed: 114, hull: 410, shield: 260, fuel: 290, dmg: 68, color: 0xe879f9, special: 'void', specialName: '보이드 스톰' },
+        { id: 8, name: '레비아탄 드레드노트', price: 11000, speed: 118, hull: 550, shield: 340, fuel: 350, dmg: 85, color: 0x60a5fa, special: 'barrage', specialName: '드레드노트 일제사격' },
+        { id: 9, name: '셀레스티얼 오버로드', price: 16000, speed: 130, hull: 720, shield: 480, fuel: 440, dmg: 110, color: 0xfde047, special: 'starfall', specialName: '셀레스티얼 스타폴' },
+        { id: 10, name: '오메가 제로 (전용)', price: 0, speed: 240, hull: 5000, shield: 4000, fuel: 2000, dmg: 800, color: 0x22d3ee, ownerOnly: true, special: 'omega', specialName: '오메가 어나이얼레이션' }
+    ];
+
+    // ====== 12종 자원 정의 ======
+    const RESOURCES = [
+        { id: 'iron', name: '철 광석', price: 20, color: '#94a3b8', effect: '선체 +30 수리', use: () => { ship.hull = Math.min(ship.maxHull, ship.hull + 30); return '선체 +30 수리!'; } },
+        { id: 'core', name: '에너지 코어', price: 30, color: '#facc15', effect: '연료 +40% 충전', use: () => { ship.fuel = Math.min(ship.maxFuel, ship.fuel + ship.maxFuel * 0.4); return '연료 +40% 충전!'; } },
+        { id: 'magma', name: '마그마 크리스탈', price: 65, color: '#ef4444', effect: '무기 공격력 +4 (영구)', use: () => { state.bonusDmg += 4; return '영구 공격력 +4!'; } },
+        { id: 'obsidian', name: '흑요석 코어', price: 75, color: '#334155', effect: '최대 선체 +25 (영구)', use: () => { ship.maxHull += 25; ship.hull += 25; return '최대 선체 +25!'; } },
+        { id: 'cryo', name: '크라이오 샤드', price: 65, color: '#38bdf8', effect: '미사일 쿨타임 -0.15s', use: () => { state.missileCdBonus += 0.15; return '미사일 쿨타임 단축!'; } },
+        { id: 'icecore', name: '영구 빙핵', price: 85, color: '#bae6fd', effect: '실드 즉시 100% 충전', use: () => { ship.shield = ship.maxShield; return '실드 100% 과충전!'; } },
+        { id: 'solarsand', name: '솔라 샌드', price: 60, color: '#fbbf24', effect: '최고 속도 +4 (영구)', use: () => { state.bonusSpeed += 4; return '최고 속도 +4!'; } },
+        { id: 'relic', name: '고대 유물', price: 150, color: '#f59e0b', effect: '크레딧 +220 변환', use: () => { state.credits += 220; return '₡220 획득!'; } },
+        { id: 'biosap', name: '바이오 수액', price: 70, color: '#4ade80', effect: '선체 50% 회복', use: () => { ship.hull = Math.min(ship.maxHull, ship.hull + ship.maxHull * 0.5); return '선체 50% 회복!'; } },
+        { id: 'spore', name: '발광 포자', price: 75, color: '#a3e635', effect: '레이더 범위 +120', use: () => { state.radarRange += 120; return '레이더 탐지 거리 확장!'; } },
+        { id: 'arcane', name: '아케인 젬', price: 95, color: '#c084fc', effect: '최대 실드 +25 (영구)', use: () => { ship.maxShield += 25; ship.shield += 25; return '최대 실드 +25!'; } },
+        { id: 'quantum', name: '양자 프리즘', price: 140, color: '#22d3ee', effect: '전 능력치 소폭 강화', use: () => { state.bonusDmg += 3; state.bonusSpeed += 3; ship.maxShield += 15; return '전 능력치 상승!'; } }
+    ];
+
+    const BIOMES = [
+        { name: '화산', color: 0xb91c1c, ground: 0x450a0a, res: ['magma', 'obsidian'] },
+        { name: '얼음', color: 0x38bdf8, ground: 0x0c4a6e, res: ['cryo', 'icecore'] },
+        { name: '사막', color: 0xd97706, ground: 0x78350f, res: ['solarsand', 'relic'] },
+        { name: '숲', color: 0x16a34a, ground: 0x14532d, res: ['biosap', 'spore'] },
+        { name: '크리스탈', color: 0x9333ea, ground: 0x3b0764, res: ['arcane', 'quantum'] }
+    ];
+
+    const BOSSES = [
+        { id: 0, name: '아이언 워드론', reqShip: 3, hp: 700, dmg: 12, reward: 1200, color: 0xef4444, pattern: 'spread' },
+        { id: 1, name: '네뷸라 스펙터', reqShip: 5, hp: 1400, dmg: 18, reward: 2600, color: 0xa855f7, pattern: 'spiral' },
+        { id: 2, name: '보이드 리바이어던', reqShip: 7, hp: 2600, dmg: 26, reward: 5500, color: 0x06b6d4, pattern: 'nova' }
+    ];
+
+    // ====== 게임 상태 & 씬 초기화 ======
+    const state = {
+        mode: 'space',
+        playerName: '',
+        credits: 300,
+        debt: 0,
+        ownedShips: [0],
+        currentShip: 0,
+        visitedPlanets: 0,
+        bonusDmg: 0,
+        bonusSpeed: 0,
+        missileCdBonus: 0,
+        radarRange: 600,
+        upgrades: { engine: 1, fuel: 1, weapon: 1, shield: 1 },
+        unlockedWeapons: { plasma: false, emp: false },
+        inv: { iron: 2, core: 2 },
+        pvpEnabled: false,
+        kills: 0,
+        deaths: 0,
+        omegaAllowedNames: []
+    };
+
+    const ship = {
+        pos: new THREE.Vector3(0, 0, 0),
+        vel: new THREE.Vector3(0, 0, 0),
+        yaw: 0,
+        pitch: 0,
+        hull: 100,
+        maxHull: 100,
+        shield: 50,
+        maxShield: 50,
+        fuel: 100,
+        maxFuel: 100,
+        fireCd: 0,
+        missileCd: 0,
+        plasmaCd: 0,
+        empCd: 0,
+        specialCd: 0,
+        dodgeTimer: 0,
+        dodgeCd: 0
+    };
+
+    const rover = {
+        pos: new THREE.Vector3(0, 0, 0),
+        yaw: 0
+    };
+
+    const canvas = document.getElementById('gameCanvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+
+    const spaceScene = new THREE.Scene();
+    spaceScene.background = new THREE.Color(0x030712);
+    const spaceCam = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 4000);
+    spaceScene.add(new THREE.AmbientLight(0xffffff, 0.6));
+    const spaceSun = new THREE.DirectionalLight(0xffffff, 1.1);
+    spaceSun.position.set(200, 300, 150);
+    spaceScene.add(spaceSun);
+
+    // 별 배경
+    {
+        const starGeo = new THREE.BufferGeometry();
+        const starPos = new Float32Array(2400 * 3);
+        for (let i = 0; i < 2400; i++) {
+            starPos[i * 3] = (Math.random() - 0.5) * 3200;
+            starPos[i * 3 + 1] = (Math.random() - 0.5) * 3200;
+            starPos[i * 3 + 2] = (Math.random() - 0.5) * 3200;
+        }
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+        spaceScene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xe2e8f0, size: 2.2 })));
+    }
+
+    const planetScene = new THREE.Scene();
+    planetScene.background = new THREE.Color(0x0f172a);
+    const planetCam = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 500);
+    planetScene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    const planetSun = new THREE.DirectionalLight(0xffffff, 1.0);
+    planetSun.position.set(30, 50, 20);
+    planetScene.add(planetSun);
+
+    const planetGround = new THREE.Mesh(
+        new THREE.CircleGeometry(95, 40),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 })
+    );
+    planetGround.rotation.x = -Math.PI / 2;
+    planetScene.add(planetGround);
+
+    const planetNodes = [];
+    const planetCreatures = [];
+    const miningBeams = [];
+    const miningParticles = [];
+
+    // ====== 3D 우주선 모델 (상위 기체 강화 디자인) ======
+    function createShipMesh(def) {
+        const g = new THREE.Group();
+        const mat = new THREE.MeshStandardMaterial({ color: def.color, metalness: 0.6, roughness: 0.25 });
+        const dark = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.75, roughness: 0.2 });
+        const glow = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+        const coreGlow = new THREE.MeshBasicMaterial({ color: def.color });
+        const id = def.id ?? 0;
+
+        const body = new THREE.Mesh(new THREE.ConeGeometry(1.1, 4.4, 8), mat);
+        body.rotation.x = -Math.PI / 2;
+        g.add(body);
+
+        const cockpit = new THREE.Mesh(new THREE.SphereGeometry(0.65, 10, 10), dark);
+        cockpit.scale.set(0.9, 0.6, 1.5);
+        cockpit.position.set(0, 0.45, -0.35);
+        g.add(cockpit);
+
+        const wingGeo = new THREE.BoxGeometry(id >= 4 ? 5.6 : 4.2, 0.16, id >= 4 ? 1.9 : 1.5);
+        const wing = new THREE.Mesh(wingGeo, mat);
+        wing.position.set(0, 0, 0.7);
+        g.add(wing);
+
+        const eng = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.26, 0.9, 8), glow);
+        eng.rotation.x = Math.PI / 2;
+        eng.position.set(0, 0, 2.2);
+        g.add(eng);
+
+        if (id >= 4) {
+            [-2.75, 2.75].forEach(x => {
+                const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 2.2, 8), dark);
+                pod.rotation.x = Math.PI / 2;
+                pod.position.set(x, 0.05, 0.5);
+                g.add(pod);
+                const tip = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), coreGlow);
+                tip.position.set(x, 0.05, -0.65);
+                g.add(tip);
+            });
+            [-0.95, 0.95].forEach(x => {
+                const th = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.14, 0.75, 8), glow);
+                th.rotation.x = Math.PI / 2;
+                th.position.set(x, -0.08, 2.15);
+                g.add(th);
+            });
+        }
+
+        if (id >= 6) {
+            const subWing = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.12, 1.0), dark);
+            subWing.position.set(0, 0.35, 1.35);
+            g.add(subWing);
+
+            [-1.35, 1.35].forEach(x => {
+                const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.0, 6), coreGlow);
+                rail.rotation.x = Math.PI / 2;
+                rail.position.set(x, 0.1, -1.0);
+                g.add(rail);
+            });
+        }
+
+        if (id >= 8) {
+            const halo = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.14, 10, 28), coreGlow);
+            halo.rotation.x = Math.PI / 2;
+            halo.position.set(0, 0.15, 0.6);
+            g.add(halo);
+
+            const crown = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+            crown.position.set(0, 1.0, 0.2);
+            g.add(crown);
+
+            g.scale.set(1.25, 1.25, 1.25);
+        }
+
+        return g;
+    }
+
+    function createRoverMesh() {
+        const g = new THREE.Group();
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.4, roughness: 0.4 });
+        const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+        const glassMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.4, metalness: 0.8, roughness: 0.1 });
+        const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+
+        const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.75, 3.0), bodyMat);
+        chassis.position.y = 0.75;
+        g.add(chassis);
+
+        const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.6, 1.4), glassMat);
+        canopy.position.set(0, 1.35, -0.35);
+        g.add(canopy);
+
+        [-1.18, 1.18].forEach(x => {
+            [-1.05, 0, 1.05].forEach(z => {
+                const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.34, 12), wheelMat);
+                wheel.rotation.z = Math.PI / 2;
+                wheel.position.set(x, 0.42, z);
+                g.add(wheel);
+            });
+        });
+
+        const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.1, 6), darkMat);
+        antenna.position.set(0.65, 1.65, 0.85);
+        g.add(antenna);
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+        beacon.position.set(0.65, 2.25, 0.85);
+        g.add(beacon);
+
+        [-0.65, 0.65].forEach(x => {
+            const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+            lamp.position.set(x, 0.8, -1.52);
+            g.add(lamp);
+        });
+
+        return g;
+    }
+
+    function createAlienMesh() {
+        const g = new THREE.Group();
+        const hull = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.2, 2.2, 0.75, 12),
+            new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.75, roughness: 0.25 })
+        );
+        g.add(hull);
+        const dome = new THREE.Mesh(
+            new THREE.SphereGeometry(1.05, 12, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+            new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0x9f1239, emissiveIntensity: 0.7, roughness: 0.2 })
+        );
+        dome.position.y = 0.2;
+        g.add(dome);
+        const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(2.3, 0.14, 8, 20),
+            new THREE.MeshBasicMaterial({ color: 0xfb7185 })
+        );
+        ring.rotation.x = Math.PI / 2;
+        g.add(ring);
+        g.scale.set(10, 10, 10);
+        return g;
+    }
+
+    function createAsteroidMesh(r) {
+        const g = new THREE.Group();
+        const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.95, metalness: 0.05 });
+        const main = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), rockMat);
+        main.scale.set(1.0, 0.8 + Math.random() * 0.35, 0.85 + Math.random() * 0.3);
+        g.add(main);
+        const lump = new THREE.Mesh(new THREE.DodecahedronGeometry(r * 0.45, 0), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 1 }));
+        lump.position.set(r * 0.55, r * 0.25, -r * 0.3);
+        g.add(lump);
+        return g;
+    }
+
+    function createCreatureMesh(colorHex) {
+        const g = new THREE.Group();
+        const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.22, roughness: 0.5 });
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.95, 10, 10), bodyMat);
+        body.scale.set(1.0, 0.85, 1.35);
+        body.position.y = 1.0;
+        g.add(body);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 10), bodyMat);
+        head.position.set(0, 1.4, -1.0);
+        g.add(head);
+        return g;
+    }
+
+    let playerShipMesh = createShipMesh(SHIPS[0]);
+    spaceScene.add(playerShipMesh);
+
+    // 부스터 공기흐름 (충격파 콘 & 다중 슬립스트림 링/라인) 이펙트
+    const boostAuraGroup = new THREE.Group();
+    const boostCone = new THREE.Mesh(
+        new THREE.ConeGeometry(2.9, 6.8, 24, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })
+    );
+    boostCone.rotation.x = Math.PI / 2;
+    boostCone.position.set(0, 0, -1.6);
+    boostAuraGroup.add(boostCone);
+
+    const boostRings = [];
+    for (let i = 0; i < 4; i++) {
+        const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(2.1, 0.08, 8, 28),
+            new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.5, depthWrite: false })
+        );
+        ring.position.set(0, 0, -3.2 + i * 1.4);
+        boostAuraGroup.add(ring);
+        boostRings.push(ring);
+    }
+
+    const boostStreaks = [];
+    for (let i = 0; i < 12; i++) {
+        const ang = (Math.PI * 2 * i) / 12;
+        const rad = 2.0 + (i % 3) * 0.45;
+        const streak = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.035, 0.035, 2.2 + (i % 2) * 1.2, 6),
+            new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.45, depthWrite: false })
+        );
+        streak.rotation.x = Math.PI / 2;
+        streak.position.set(Math.cos(ang) * rad, Math.sin(ang) * rad, -3.5 + Math.random() * 5.5);
+        boostAuraGroup.add(streak);
+        boostStreaks.push({ mesh: streak, speed: 12 + Math.random() * 10, phase: Math.random() });
+    }
+    boostAuraGroup.visible = false;
+    playerShipMesh.add(boostAuraGroup);
+
+    const roverMesh = createRoverMesh();
+    planetScene.add(roverMesh);
+
+    // ====== 우주 청크 & 오브젝트 ======
+    const planets = [];
+    const hazards = [];
+    const gimmicks = [];
+    const projectiles = [];
+    const pvpRivals = [];
+    const generatedChunks = new Set();
+    const visitedSet = new Set();
+    let activeBoss = null;
+    let currentPlanet = null;
+    let incursion = null;
+
+    function createPlanetTexture(biomeColorHex) {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 128;
+        const ctx = c.getContext('2d');
+        const col = new THREE.Color(biomeColorHex);
+        const r = Math.floor(col.r * 255), g = Math.floor(col.g * 255), b = Math.floor(col.b * 255);
+        const grad = ctx.createLinearGradient(0, 0, 0, 128);
+        grad.addColorStop(0, `rgb(${Math.min(255, r + 40)},${Math.min(255, g + 40)},${Math.min(255, b + 40)})`);
+        grad.addColorStop(0.5, `rgb(${r},${g},${b})`);
+        grad.addColorStop(1, `rgb(${Math.max(0, r - 55)},${Math.max(0, g - 55)},${Math.max(0, b - 55)})`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 256, 128);
+        // 지형 밴드 & 크레이터/대륙 패치
+        for (let i = 0; i < 45; i++) {
+            const x = Math.random() * 256, y = Math.random() * 128;
+            const rad = 4 + Math.random() * 18;
+            const shade = Math.random() < 0.5 ? -38 : 32;
+            ctx.fillStyle = `rgba(${clamp(r + shade, 0, 255)},${clamp(g + shade, 0, 255)},${clamp(b + shade, 0, 255)},0.35)`;
+            ctx.beginPath();
+            ctx.ellipse(x, y, rad * 1.4, rad * 0.7, Math.random() * Math.PI, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        return new THREE.CanvasTexture(c);
+    }
+
+    function chunkKey(cx, cy, cz) { return `${cx},${cy},${cz}`; }
+
+    function ensureChunks() {
+        const cx = Math.floor(ship.pos.x / 500);
+        const cy = Math.floor(ship.pos.y / 500);
+        const cz = Math.floor(ship.pos.z / 500);
+        for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+                for (let dz = -1; dz <= 1; dz++) {
+                    const key = chunkKey(cx + dx, cy + dy, cz + dz);
+                    if (generatedChunks.has(key)) continue;
+                    generatedChunks.add(key);
+                    const ox = (cx + dx) * 500;
+                    const oy = (cy + dy) * 500;
+                    const oz = (cz + dz) * 500;
+
+                    // 행성 생성
+                    const biome = BIOMES[Math.floor(Math.random() * BIOMES.length)];
+                    const r = 18 + Math.random() * 14;
+                    const pGroup = new THREE.Group();
+                    const pTex = createPlanetTexture(biome.color);
+                    const pCore = new THREE.Mesh(
+                        new THREE.SphereGeometry(r, 32, 32),
+                        new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.82, metalness: 0.05 })
+                    );
+                    pGroup.add(pCore);
+                    const clouds = new THREE.Mesh(
+                        new THREE.SphereGeometry(r * 1.03, 24, 24),
+                        new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.14, roughness: 1 })
+                    );
+                    // 5가지 위험 요소 (외계 우주선 빈도 하향 조정)
+                    for (let i = 0; i < 7; i++) {
+                        const rType = Math.random();
+                        const alienCount = hazards.filter(h => h.type === 'alien').length;
+                        const type = (rType < 0.08 && alienCount < 3) ? 'alien' : ['asteroid', 'mine', 'storm', 'blackhole'][Math.floor(Math.random() * 4)];
+                        let mesh;
+                        if (type === 'asteroid') mesh = createAsteroidMesh(3.5 + Math.random() * 4);
+                        else if (type === 'alien') mesh = createAlienMesh();
+                        else if (type === 'mine') mesh = new THREE.Mesh(new THREE.OctahedronGeometry(2.2, 0), new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c }));
+                        else if (type === 'storm') mesh = new THREE.Mesh(new THREE.SphereGeometry(18, 12, 12), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.14 }));
+                        else mesh = new THREE.Mesh(new THREE.SphereGeometry(9, 16, 16), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+                        mesh.position.set(ox + (Math.random() - 0.5) * 440, oy + (Math.random() - 0.5) * 260, oz + (Math.random() - 0.5) * 440);
+                        spaceScene.add(mesh);
+                        hazards.push({ type, mesh, pos: mesh.position, hp: type === 'alien' ? 300 : 40, cd: 1.5, movePhase: Math.random() * Math.PI * 2 });
+                    }
+                    pGroup.position.set(ox + (Math.random() - 0.5) * 320, oy + (Math.random() - 0.5) * 180, oz + (Math.random() - 0.5) * 320);
+                    if (pGroup.position.length() < 90) pGroup.position.set(160, 0, -220);
+                    spaceScene.add(pGroup);
+                    planets.push({ id: key, mesh: pGroup, pos: pGroup.position, r, biome });
+
+                    // 재밌는 우주 기믹 생성 (워프 게이트 / 황금 보급 포드 / 고대 유물 비콘)
+                    if (Math.random() < 0.7) {
+                        const gType = Math.random() < 0.4 ? 'warp' : Math.random() < 0.75 ? 'pod' : 'beacon';
+                        let gMesh;
+                        if (gType === 'warp') {
+                            gMesh = new THREE.Mesh(
+                                new THREE.TorusGeometry(11, 1.1, 10, 28),
+                                new THREE.MeshBasicMaterial({ color: 0xa855f7 })
+                            );
+                        } else if (gType === 'pod') {
+                            gMesh = new THREE.Mesh(
+                                new THREE.OctahedronGeometry(3.2, 0),
+                                new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.7, metalness: 0.8 })
+                            );
+                        } else {
+                            gMesh = new THREE.Mesh(
+                                new THREE.IcosahedronGeometry(3.8, 0),
+                                new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0891b2, emissiveIntensity: 0.8, wireframe: true })
+                            );
+                        }
+                        gMesh.position.set(ox + (Math.random() - 0.5) * 380, oy + (Math.random() - 0.5) * 200, oz + (Math.random() - 0.5) * 380);
+                        spaceScene.add(gMesh);
+                        gimmicks.push({ type: gType, mesh: gMesh, pos: gMesh.position, cd: 0 });
+                    }
+
+                    // 5가지 위험 요소 (빈도 증가)
+                    for (let i = 0; i < 7; i++) {
+                        const alienCount = hazards.filter(h => h.type === 'alien').length;
+                        let type = ['asteroid', 'alien', 'mine', 'storm', 'blackhole'][Math.floor(Math.random() * 5)];
+                        if (type === 'alien' && alienCount >= 3) type = 'asteroid';
+                        let mesh;
+                        if (type === 'asteroid') mesh = createAsteroidMesh(3.5 + Math.random() * 4);
+                        else if (type === 'alien') mesh = createAlienMesh();
+                        else if (type === 'mine') mesh = new THREE.Mesh(new THREE.OctahedronGeometry(2.2, 0), new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c }));
+                        else if (type === 'storm') mesh = new THREE.Mesh(new THREE.SphereGeometry(18, 12, 12), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.14 }));
+                        else mesh = new THREE.Mesh(new THREE.SphereGeometry(9, 16, 16), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+                        mesh.position.set(ox + (Math.random() - 0.5) * 440, oy + (Math.random() - 0.5) * 260, oz + (Math.random() - 0.5) * 440);
+                        spaceScene.add(mesh);
+                        hazards.push({ type, mesh, pos: mesh.position, hp: type === 'alien' ? 300 : 40, cd: 1.5 });
+                    }
+                }
+            }
+        }
+    }
+
+    // ====== 행성 착륙 / 이륙 & 채굴 ======
+    function clearPlanetObjects() {
+        planetNodes.forEach(n => planetScene.remove(n.mesh));
+        planetNodes.length = 0;
+        planetCreatures.forEach(c => planetScene.remove(c.mesh));
+        planetCreatures.length = 0;
+    }
+
+    function landOnPlanet(p) {
+        currentPlanet = p;
+        state.mode = 'planet';
+        planetGround.material.color.setHex(p.biome.ground);
+        rover.pos.set(0, 0, 0);
+        rover.yaw = 0;
+        roverMesh.position.set(0, 0, 0);
+        clearPlanetObjects();
+
+        // 광물 노드 12개 생성 (바이옴 특산 2종 + 철 광석 + 에너지 코어)
+        for (let i = 0; i < 12; i++) {
+            const resId = i < 4 ? p.biome.res[0] : i < 8 ? p.biome.res[1] : i < 10 ? 'iron' : 'core';
+            const res = RESOURCES.find(r => r.id === resId);
+            const mesh = new THREE.Mesh(
+                new THREE.OctahedronGeometry(1.4, 0),
+                new THREE.MeshStandardMaterial({ color: res.color, emissive: res.color, emissiveIntensity: 0.35 })
+            );
+            const ang = Math.random() * Math.PI * 2;
+            const dist = 12 + Math.random() * 55;
+            mesh.position.set(Math.cos(ang) * dist, 1.3, Math.sin(ang) * dist);
+            planetScene.add(mesh);
+            planetNodes.push({ resId, mesh, hp: 1 });
+        }
+
+        // 외계 생물 4마리 생성
+        for (let i = 0; i < 4; i++) {
+            const mesh = createCreatureMesh(p.biome.color);
+            const ang = Math.random() * Math.PI * 2;
+            const dist = 16 + Math.random() * 48;
+            mesh.position.set(Math.cos(ang) * dist, 0, Math.sin(ang) * dist);
+            planetScene.add(mesh);
+            planetCreatures.push({ mesh, scanned: false, angle: Math.random() * Math.PI * 2, timer: 1 + Math.random() * 2 });
+        }
+
+        if (!visitedSet.has(p.id)) {
+            visitedSet.add(p.id);
+            state.visitedPlanets = visitedSet.size;
+        }
+        document.getElementById('hudModeLabel').textContent = `${p.biome.name} 행성 탐사`;
+        document.getElementById('controlsHint').textContent = 'WASD 이동 · E / 좌클릭 채굴·스캔 · F 이륙 · R 연료충전 · X 회전 회피 · H 격납고';
+        showToast(`${p.biome.name} 행성에 착륙했습니다! (연료는 자동 충전되지 않음)`);
+        saveGame(true);
+    }
+
+    function takeoffFromPlanet() {
+        if (!currentPlanet) return;
+        state.mode = 'space';
+        ship.pos.copy(currentPlanet.pos).add(new THREE.Vector3(0, currentPlanet.r + 14, 0));
+        ship.vel.set(0, 12, 0);
+        currentPlanet = null;
+        document.getElementById('hudModeLabel').textContent = '우주 비행 중';
+        document.getElementById('controlsHint').textContent = 'WASD/QE 이동 · Shift 부스터 · Space 감속 · 드래그 시점회전 · 좌클릭/Z 레이저 · 우클릭 미사일 · C 트리플 플라즈마 · V EMP · B 필살기 · R 연료충전 · X 회전 회피 · F 착륙 · H 격납고';
+        showToast('우주로 이륙했습니다!');
+
+        // 서로 다른 행성 2개 이상 방문 시 방문한 행성끼리 인커젼 발생
+        if (visitedSet.size >= 2 && !incursion && Math.random() < 0.8) {
+            triggerIncursion();
+        }
+    }
+
+    function spawnMiningLaser(fromPos, toPos, colorHex) {
+        const dir = toPos.clone().sub(fromPos);
+        const len = dir.length();
+        const beam = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.12, 0.12, len, 6),
+            new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 })
+        );
+        beam.position.copy(fromPos).addScaledVector(dir, 0.5);
+        beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+        planetScene.add(beam);
+        miningBeams.push({ mesh: beam, life: 0.28 });
+
+        for (let i = 0; i < 6; i++) {
+            const p = new THREE.Mesh(
+                new THREE.SphereGeometry(0.16, 6, 6),
+                new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 })
+            );
+            p.position.copy(toPos);
+            planetScene.add(p);
+            miningParticles.push({
+                mesh: p,
+                vel: new THREE.Vector3((Math.random() - 0.5) * 10, 4 + Math.random() * 6, (Math.random() - 0.5) * 10),
+                life: 0.45
+            });
+        }
+    }
+
+    function interactPlanet() {
+        const muzzle = rover.pos.clone().add(new THREE.Vector3(0, 1.3, 0));
+        // 광물 채굴
+        for (let i = planetNodes.length - 1; i >= 0; i--) {
+            const n = planetNodes[i];
+            if (n.mesh.position.distanceTo(rover.pos) < 12) {
+                const res = RESOURCES.find(r => r.id === n.resId);
+                spawnMiningLaser(muzzle, n.mesh.position.clone(), res ? res.color : 0x38bdf8);
+                state.inv[n.resId] = (state.inv[n.resId] || 0) + 1;
+                planetScene.remove(n.mesh);
+                planetNodes.splice(i, 1);
+                playTone(520, 0.12, 'triangle');
+                showToast(`⛏️ ${res.name} +1 획득!`);
+                return;
+            }
+        }
+        // 생물 스캔
+        for (const c of planetCreatures) {
+            if (!c.scanned && c.mesh.position.distanceTo(rover.pos) < 14) {
+                spawnMiningLaser(muzzle, c.mesh.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x4ade80);
+                c.scanned = true;
+                state.credits += 120;
+                playTone(760, 0.18, 'sine');
+                showToast('🔬 외계 생물 스캔 완료! +₡120');
+                return;
+            }
+        }
+    }
+
+    // ====== 인커젼 (방문한 두 행성 충돌 및 파괴) ======
+    function triggerIncursion() {
+        const visitedPlanetsList = planets.filter(p => visitedSet.has(p.id));
+        if (visitedPlanetsList.length < 2) return;
+        const p1Obj = visitedPlanetsList[visitedPlanetsList.length - 1];
+        const p2Obj = visitedPlanetsList[visitedPlanetsList.length - 2];
+        const center = p1Obj.pos.clone().add(p2Obj.pos).multiplyScalar(0.5);
+
+        // 충돌 전 주황색 경고 파동 3개 생성
+        const orangeWaves = [];
+        for (let i = 0; i < 3; i++) {
+            const w = new THREE.Mesh(
+                new THREE.TorusGeometry(28 + i * 10, 1.8, 10, 36),
+                new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.9 })
+            );
+            w.position.copy(center);
+            w.rotation.set(Math.PI / 2 + (i - 1) * 0.35, i * 0.5, 0);
+            spaceScene.add(w);
+            orangeWaves.push({ mesh: w, delay: i * 0.45 });
+        }
+
+        const riftRing = new THREE.Mesh(
+            new THREE.TorusGeometry(45, 2.2, 12, 40),
+            new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.65 })
+        );
+        riftRing.position.copy(center);
+        spaceScene.add(riftRing);
+
+        incursion = { p1Obj, p2Obj, p1: p1Obj.mesh, p2: p2Obj.mesh, riftRing, orangeWaves, center, t: 0, colliding: false, crushT: 0 };
+
+        const banner = document.getElementById('incursionBanner');
+        if (banner) {
+            const onTarget = currentPlanet && (currentPlanet === p1Obj || currentPlanet === p2Obj);
+            banner.innerHTML = onTarget
+                ? `<div>🚨 긴급 대피: 현재 행성이 인커젼 대상입니다!</div><div class="text-[11px] font-semibold text-amber-300 mt-0.5">즉시 F 키를 눌러 이륙하고 대피하세요!</div>`
+                : `<div>⚠️ 경고: 인커젼(INCURSION) 발생!</div><div class="text-[11px] font-semibold text-amber-300 mt-0.5">두 행성이 충돌하고 있습니다! 충격 반경에서 이탈하세요!</div>`;
+            banner.classList.remove('hidden');
+        }
+        playTone(120, 0.5, 'sawtooth', 0.12);
+        showToast(`⚠️ 인커젼 발생! 방문한 [${p1Obj.biome.name}]·[${p2Obj.biome.name}] 행성이 충돌 중입니다!`, true);
+    }
+
+    function spawnIncursionExplosion(center) {
+        // 중심 섬광 + 다중 충격파 링 + 파편 파티클
+        const flash = new THREE.Mesh(
+            new THREE.SphereGeometry(18, 20, 20),
+            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1 })
+        );
+        flash.position.copy(center);
+        spaceScene.add(flash);
+
+        const colors = [0xfef08a, 0xf97316, 0xef4444, 0x38bdf8];
+        const rings = colors.map((col, idx) => {
+            const r = new THREE.Mesh(
+                new THREE.TorusGeometry(18 + idx * 6, 2.5, 10, 40),
+                new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 })
+            );
+            r.position.copy(center);
+            r.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+            spaceScene.add(r);
+            return r;
+        });
+
+        const debris = [];
+        for (let i = 0; i < 36; i++) {
+            const m = new THREE.Mesh(
+                new THREE.DodecahedronGeometry(2.8 + Math.random() * 2.5, 0),
+                new THREE.MeshBasicMaterial({ color: colors[i % colors.length], transparent: true, opacity: 1 })
+            );
+            m.position.copy(center);
+            const vel = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(80 + Math.random() * 140);
+            spaceScene.add(m);
+            debris.push({ m, vel });
+        }
+
+        let t = 0;
+        const timer = setInterval(() => {
+            t += 0.04;
+            const s = 1 + t * 8.5;
+            flash.scale.set(s, s, s);
+            flash.material.opacity = Math.max(0, 1 - t * 0.9);
+            rings.forEach((r, idx) => {
+                const rs = 1 + t * (5.5 + idx * 1.8);
+                r.scale.set(rs, rs, rs);
+                r.rotation.z += 0.08;
+                r.material.opacity = Math.max(0, 0.95 - t * 0.65);
+            });
+            debris.forEach(d => {
+                d.m.position.addScaledVector(d.vel, 0.04);
+                d.m.rotation.x += 0.15;
+                d.m.material.opacity = Math.max(0, 1 - t * 0.6);
+            });
+            if (t >= 1.7) {
+                clearInterval(timer);
+                spaceScene.remove(flash);
+                flash.geometry.dispose(); flash.material.dispose();
+                rings.forEach(r => { spaceScene.remove(r); r.geometry.dispose(); r.material.dispose(); });
+                debris.forEach(d => { spaceScene.remove(d.m); d.m.geometry.dispose(); d.m.material.dispose(); });
+            }
+        }, 30);
+    }
+
+    function getAimDirection(offsetYaw = 0) {
+        const raycaster = new THREE.Raycaster();
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), spaceCam);
+        const targetPoint = new THREE.Vector3();
+        raycaster.ray.at(260, targetPoint);
+        const dir = targetPoint.sub(ship.pos).normalize();
+        if (offsetYaw !== 0) dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), offsetYaw);
+        return dir;
+    }
+
+    function fireLaser() {
+        if (ship.fireCd > 0) return;
+        ship.fireCd = 0.18;
+        const dir = getAimDirection();
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.45, 6, 6), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+        mesh.position.copy(ship.pos).addScaledVector(dir, 3);
+        spaceScene.add(mesh);
+        const dmg = SHIPS[state.currentShip].dmg + state.bonusDmg + (state.upgrades.weapon - 1) * 6;
+        projectiles.push({ mesh, pos: mesh.position, vel: dir.multiplyScalar(220), life: 1.8, fromPlayer: true, dmg });
+        playTone(680, 0.06, 'square', 0.04);
+    }
+
+    function fireMissile() {
+        if (ship.missileCd > 0) return;
+        ship.missileCd = Math.max(0.8, 3.0 - state.missileCdBonus);
+        const dir = getAimDirection();
+        const mesh = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.8, 6), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+        mesh.position.copy(ship.pos).addScaledVector(dir, 4);
+        spaceScene.add(mesh);
+        const dmg = (SHIPS[state.currentShip].dmg + state.bonusDmg) * 2.5;
+        projectiles.push({ mesh, pos: mesh.position, vel: dir.multiplyScalar(140), life: 3.5, fromPlayer: true, dmg, isMissile: true });
+        playTone(280, 0.16, 'sawtooth', 0.06);
+    }
+
+    function firePlasma() {
+        if (!state.unlockedWeapons?.plasma) return showToast('격납고(H)에서 트리플 플라즈마를 먼저 해금하세요!', true);
+        if (ship.plasmaCd > 0) return;
+        ship.plasmaCd = 0.65;
+        const baseDmg = (SHIPS[state.currentShip].dmg + state.bonusDmg + (state.upgrades.weapon - 1) * 6) * 1.1;
+        [-0.14, 0, 0.14].forEach(offset => {
+            const dir = getAimDirection(offset);
+            const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.65, 8, 8), new THREE.MeshBasicMaterial({ color: 0xc084fc }));
+            mesh.position.copy(ship.pos).addScaledVector(dir, 3.2);
+            spaceScene.add(mesh);
+            projectiles.push({ mesh, pos: mesh.position, vel: dir.multiplyScalar(200), life: 2.0, fromPlayer: true, dmg: baseDmg });
+        });
+        playTone(460, 0.12, 'triangle', 0.06);
+    }
+
+    function fireEmp() {
+        if (!state.unlockedWeapons?.emp) return showToast('격납고(H)에서 EMP 쇼크웨이브를 먼저 해금하세요!', true);
+        if (ship.empCd > 0) return;
+        ship.empCd = 5.0;
+        const empDmg = (SHIPS[state.currentShip].dmg + state.bonusDmg) * 3.0;
+        const wave = new THREE.Mesh(
+            new THREE.RingGeometry(2, 4, 32),
+            new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
+        );
+        wave.position.copy(ship.pos);
+        wave.rotation.x = Math.PI / 2;
+        spaceScene.add(wave);
+        let scale = 1;
+        const timer = setInterval(() => {
+            scale += 3.8;
+            wave.scale.set(scale, scale, scale);
+            wave.material.opacity = Math.max(0, 1 - scale / 32);
+            if (scale >= 32) { clearInterval(timer); spaceScene.remove(wave); }
+        }, 30);
+
+        if (activeBoss && activeBoss.pos.distanceTo(ship.pos) < 120) {
+            activeBoss.curHp -= empDmg;
+            if (activeBoss.curHp <= 0) {
+                state.credits += activeBoss.reward;
+                showToast(`🏆 보스 [${activeBoss.name}] 격파! +₡${activeBoss.reward}`);
+                spaceScene.remove(activeBoss.mesh); activeBoss = null;
+                document.getElementById('hudBossBarWrap').classList.add('hidden');
+            }
+        }
+        for (let j = hazards.length - 1; j >= 0; j--) {
+            const h = hazards[j];
+            if (h.pos.distanceTo(ship.pos) < 110 && (h.type === 'alien' || h.type === 'asteroid' || h.type === 'mine')) {
+                h.hp -= empDmg;
+                if (h.hp <= 0) {
+                    state.credits += h.type === 'alien' ? 85 : 30;
+                    spaceScene.remove(h.mesh); hazards.splice(j, 1);
+                }
+            }
+        }
+        playTone(180, 0.35, 'sawtooth', 0.09);
+        showToast('⚡ EMP 쇼크웨이브 발동!');
+    }
+
+    function fireSpecial() {
+        if (ship.specialCd > 0) return showToast(`필살기 재사용 대기중 (${ship.specialCd.toFixed(1)}s)`, true);
+        const def = SHIPS[state.currentShip];
+        const baseDmg = def.dmg + state.bonusDmg + (state.upgrades.weapon - 1) * 6;
+        ship.specialCd = def.special === 'omega' ? 3.5 : 5.5;
+        const spawnShot = (dir, dmgMul, color, speed = 220, size = 0.7) => {
+            const mesh = new THREE.Mesh(new THREE.SphereGeometry(size, 8, 8), new THREE.MeshBasicMaterial({ color }));
+            mesh.position.copy(ship.pos).addScaledVector(dir, 3.5);
+            spaceScene.add(mesh);
+            projectiles.push({ mesh, pos: mesh.position, vel: dir.clone().multiplyScalar(speed), life: 2.2, fromPlayer: true, dmg: baseDmg * dmgMul });
+        };
+
+        if (def.special === 'rapid') {
+            for (let i = 0; i < 4; i++) setTimeout(() => spawnShot(getAimDirection((Math.random() - 0.5) * 0.04), 1.0, 0x38bdf8, 250, 0.55), i * 70);
+        } else if (def.special === 'spread3') {
+            [-0.18, 0, 0.18].forEach(a => spawnShot(getAimDirection(a), 1.3, 0x4ade80, 210, 0.75));
+        } else if (def.special === 'snipe') {
+            spawnShot(getAimDirection(0), 4.0, 0xfacc15, 380, 1.1);
+        } else if (def.special === 'spread5') {
+            [-0.32, -0.16, 0, 0.16, 0.32].forEach(a => spawnShot(getAimDirection(a), 1.4, 0xf87171, 220, 0.7));
+        } else if (def.special === 'nova' || def.special === 'solar' || def.special === 'void') {
+            const col = def.color;
+            for (let i = 0; i < 12; i++) {
+                const ang = (Math.PI * 2 * i) / 12;
+                spawnShot(new THREE.Vector3(Math.cos(ang), 0, Math.sin(ang)), 2.2, col, 180, 0.9);
+            }
+            spawnExplosion(ship.pos.clone(), 1.6);
+        } else if (def.special === 'cross') {
+            [-0.25, -0.08, 0.08, 0.25].forEach(a => spawnShot(getAimDirection(a), 2.0, 0x2dd4bf, 240, 0.85));
+        } else if (def.special === 'barrage' || def.special === 'starfall') {
+            for (let i = 0; i < 8; i++) setTimeout(() => spawnShot(getAimDirection((Math.random() - 0.5) * 0.28), 2.2, def.color, 260, 0.95), i * 55);
+        } else if (def.special === 'omega') {
+            for (let i = 0; i < 16; i++) {
+                const ang = (Math.PI * 2 * i) / 16;
+                spawnShot(new THREE.Vector3(Math.cos(ang), 0, Math.sin(ang)), 3.0, 0x22d3ee, 240, 1.1);
+            }
+            [-0.2, -0.1, 0, 0.1, 0.2].forEach(a => spawnShot(getAimDirection(a), 3.5, 0xfde047, 320, 1.2));
+            spawnExplosion(ship.pos.clone(), 2.4);
+        }
+        playTone(def.special === 'omega' ? 140 : 320, 0.28, 'sawtooth', 0.08);
+        showToast(`🌟 필살기 [${def.specialName}] 발동!`);
+    }
+
+    function damagePlayer(amount) {
+        if (ship.dodgeTimer > 0) return;
+        if (amount > 0) ship.hull = Math.max(0, ship.hull - amount);
+        if (ship.hull <= 0) {
+            state.deaths++;
+            ship.hull = ship.maxHull;
+            ship.pos.set(0, 0, 0);
+            ship.vel.set(0, 0, 0);
+            showToast('💥 기체 대파! 본부로 긴급 귀환했습니다.', true);
+        }
+    }
+
+    function spawnBoss(id) {
+        const b = BOSSES[id];
+        if (activeBoss) { spaceScene.remove(activeBoss.mesh); activeBoss = null; }
+        const mesh = new THREE.Mesh(
+            new THREE.DodecahedronGeometry(12, 1),
+            new THREE.MeshStandardMaterial({ color: b.color, emissive: b.color, emissiveIntensity: 0.4, metalness: 0.6 })
+        );
+        const forward = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(ship.pitch, ship.yaw, 0, 'YXZ'));
+        mesh.position.copy(ship.pos).addScaledVector(forward, 110);
+        spaceScene.add(mesh);
+        activeBoss = { ...b, curHp: b.hp, mesh, pos: mesh.position, cd: 1.5, angle: 0 };
+        document.getElementById('hudBossBarWrap').classList.remove('hidden');
+        document.getElementById('hudBossName').textContent = b.name;
+        toggleHangar();
+        showToast(`🚨 보스 [${b.name}] 출현!`, true);
+    }
+
+    // ====== PvP 모드 (실제 온라인 플레이어만 표시) ======
+    const onlinePlayers = new Map();
+    let firebaseReady = false;
+    let db = null;
+    let myUid = null;
+    let fbAppId = 'default-app-id';
+    let fbSetDoc = null, fbDoc = null, fbDeleteDoc = null, fbCollection = null, fbOnSnapshot = null;
+
+    async function initOnlineMultiplayer() {
+        if (typeof __firebase_config === 'undefined') return;
+        try {
+            const { initializeApp } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js');
+            const { getAuth, signInWithCustomToken, signInAnonymously } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js');
+            const fs = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+            fbSetDoc = fs.setDoc; fbDoc = fs.doc; fbDeleteDoc = fs.deleteDoc;
+            fbCollection = fs.collection; fbOnSnapshot = fs.onSnapshot;
+            fbAppId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+            const app = initializeApp(JSON.parse(__firebase_config));
+            const auth = getAuth(app);
+            db = fs.getFirestore(app);
+
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                await signInWithCustomToken(auth, __initial_auth_token);
+            } else {
+                await signInAnonymously(auth);
+            }
+            myUid = auth.currentUser?.uid || null;
+            if (!myUid) return;
+            firebaseReady = true;
+
+            const colRef = fbCollection(db, 'artifacts', fbAppId, 'public', 'data', 'players');
+            fbOnSnapshot(colRef, (snap) => {
+                const activeIds = new Set();
+                const now = Date.now();
+                let count = 1; // 본인 포함
+                snap.forEach((docSnap) => {
+                    const id = docSnap.id;
+                    if (id === myUid) return;
+                    const d = docSnap.data();
+                    if (!d || now - (d.updatedAt || 0) > 15000) return;
+                    activeIds.add(id);
+                    count++;
+
+                    let p = onlinePlayers.get(id);
+                    if (!p) {
+                        const def = SHIPS[clamp(d.shipId || 0, 0, SHIPS.length - 1)];
+                        const mesh = createShipMesh(def);
+                        spaceScene.add(mesh);
+                        p = { id, name: d.name || 'UNKNOWN', mesh, pos: mesh.position, yaw: d.yaw || 0, pitch: d.pitch || 0, hp: d.hp || 100, maxHp: d.maxHp || 100 };
+                        onlinePlayers.set(id, p);
+                    }
+                    p.name = d.name || p.name;
+                    p.pos.set(d.x || 0, d.y || 0, d.z || 0);
+                    p.yaw = d.yaw || 0;
+                    p.pitch = d.pitch || 0;
+                    p.hp = d.hp ?? 100;
+                    p.maxHp = d.maxHp ?? 100;
+                    p.mesh.rotation.order = 'YXZ';
+                    p.mesh.rotation.y = p.yaw;
+                    p.mesh.rotation.x = p.pitch;
+                    p.mesh.visible = state.pvpEnabled || true;
+                });
+
+                document.getElementById('hudOnline').textContent = `온라인: ${count}명`;
+                document.getElementById('chatStatus').textContent = '연결됨';
+                document.getElementById('chatStatus').className = 'text-emerald-400';
+
+                for (const [id, p] of onlinePlayers.entries()) {
+                    if (!activeIds.has(id)) {
+                        spaceScene.remove(p.mesh);
+                        onlinePlayers.delete(id);
+                    }
+                }
+            }, () => {});
+
+            // 실시간 채팅 구독
+            const chatRef = fbCollection(db, 'artifacts', fbAppId, 'public', 'data', 'chat');
+            const chatBoxEl = document.getElementById('chatMessages');
+            fbOnSnapshot(chatRef, (snap) => {
+                const msgs = [];
+                snap.forEach(ds => {
+                    const m = ds.data();
+                    if (m && m.text) msgs.push(m);
+                });
+                msgs.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+                allChatHistory = msgs;
+                saveLocalChatHistory(allChatHistory);
+                renderChatMessages();
+            }, () => {});
+
+            // PvP 피격 이벤트 구독
+            const hitRef = fbCollection(db, 'artifacts', fbAppId, 'public', 'data', 'hits');
+            const seenHits = new Set();
+            fbOnSnapshot(hitRef, (snap) => {
+                snap.forEach(ds => {
+                    if (seenHits.has(ds.id)) return;
+                    const h = ds.data();
+                    seenHits.add(ds.id);
+                    if (h && h.targetId === myUid && state.pvpEnabled && Date.now() - (h.ts || 0) < 5000) {
+                        damagePlayer(h.dmg || 15);
+                        showToast(`⚔️ ${h.attackerName || '적'}에게 ${h.dmg} 피격!`, true);
+                    }
+                });
+            }, () => {});
+
+            setInterval(() => {
+                if (!firebaseReady || !myUid || !state.playerName) return;
+                const ref = fbDoc(db, 'artifacts', fbAppId, 'public', 'data', 'players', myUid);
+                fbSetDoc(ref, {
+                    name: state.playerName,
+                    x: ship.pos.x, y: ship.pos.y, z: ship.pos.z,
+                    yaw: ship.yaw, pitch: ship.pitch,
+                    shipId: state.currentShip,
+                    hp: ship.hull, maxHp: ship.maxHull,
+                    pvp: state.pvpEnabled,
+                    updatedAt: Date.now()
+                }).catch(() => {});
+            }, 250);
+        } catch (e) {}
+    }
+
+    function clearPvpRivals() {
+        pvpRivals.forEach(r => spaceScene.remove(r.mesh));
+        pvpRivals.length = 0;
+    }
+
+    function togglePvp() {
+        state.pvpEnabled = !state.pvpEnabled;
+        const btn = document.getElementById('btnPvp');
+        btn.textContent = state.pvpEnabled ? `PvP: ON (${state.kills}K/${state.deaths}D)` : 'PvP: OFF';
+        btn.className = state.pvpEnabled
+            ? 'px-3 py-1.5 rounded-xl bg-rose-600/80 border border-rose-400 text-xs font-bold text-white shadow-lg transition'
+            : 'px-3 py-1.5 rounded-xl glass text-xs font-bold text-slate-300 hover:bg-rose-500/20 transition';
+        clearPvpRivals();
+        for (const p of onlinePlayers.values()) {
+            p.mesh.visible = state.pvpEnabled;
+        }
+        if (state.pvpEnabled) {
+            if (onlinePlayers.size > 0) {
+                showToast(`⚔️ PvP ON! 현재 온라인 플레이어 ${onlinePlayers.size}명 표시됨`, true);
+            } else {
+                showToast('⚔️ PvP ON! 현재 접속 중인 다른 온라인 플레이어가 없습니다.');
+            }
+        } else {
+            showToast('PvP 모드가 비활성화되었습니다.');
+        }
+    }
+
+    // ====== 저장 / 불러오기 ======
+    function saveGame(silent = false) {
+        try {
+            const data = {
+                playerName: state.playerName,
+                credits: state.credits,
+                debt: state.debt || 0,
+                ownedShips: state.ownedShips,
+                currentShip: state.currentShip,
+                visitedPlanets: state.visitedPlanets,
+                bonusDmg: state.bonusDmg,
+                bonusSpeed: state.bonusSpeed,
+                missileCdBonus: state.missileCdBonus,
+                radarRange: state.radarRange,
+                upgrades: state.upgrades,
+                unlockedWeapons: state.unlockedWeapons,
+                inv: state.inv,
+                kills: state.kills,
+                deaths: state.deaths,
+                omegaAllowedNames: state.omegaAllowedNames
+            };
+            localStorage.setItem('cosmic_explorer_3d_save', JSON.stringify(data));
+            if (!silent) showToast('💾 게임이 저장되었습니다.');
+        } catch (e) {}
+    }
+
+    function loadGame() {
+        try {
+            const raw = localStorage.getItem('cosmic_explorer_3d_save');
+            if (!raw) return;
+            const d = JSON.parse(raw);
+            Object.assign(state, d);
+            applyShipStats(false);
+        } catch (e) {}
+    }
+
+    function applyShipStats(refill = true) {
+        const def = SHIPS[state.currentShip];
+        ship.maxHull = def.hull + (state.upgrades.shield - 1) * 20;
+        ship.maxShield = def.shield + (state.upgrades.shield - 1) * 15;
+        ship.maxFuel = def.fuel + (state.upgrades.fuel - 1) * 25;
+        if (refill) {
+            ship.hull = ship.maxHull;
+            ship.shield = ship.maxShield;
+            ship.fuel = ship.maxFuel;
+        }
+        spaceScene.remove(playerShipMesh);
+        playerShipMesh = createShipMesh(def);
+        playerShipMesh.add(boostAuraGroup);
+        spaceScene.add(playerShipMesh);
+        if (hangarMesh) hangarScene.remove(hangarMesh);
+        hangarMesh = createShipMesh(def);
+        hangarScene.add(hangarMesh);
+    }
+
+    // ====== 격납고 3D 프리뷰 & UI ======
+    const hangarCanvas = document.getElementById('hangarCanvas');
+    const hangarRenderer = new THREE.WebGLRenderer({ canvas: hangarCanvas, antialias: true, alpha: true });
+    hangarRenderer.setSize(300, 192);
+    const hangarScene = new THREE.Scene();
+    const hangarCam = new THREE.PerspectiveCamera(45, 300 / 192, 0.1, 100);
+    hangarCam.position.set(0, 2.2, 8.5);
+    hangarCam.lookAt(0, 0, 0);
+    hangarScene.add(new THREE.AmbientLight(0xffffff, 0.8));
+    const hangarLight = new THREE.DirectionalLight(0xffffff, 1.0);
+    hangarLight.position.set(5, 8, 6);
+    hangarScene.add(hangarLight);
+    let hangarMesh = createShipMesh(SHIPS[0]);
+    hangarScene.add(hangarMesh);
+
+    function toggleHangar() {
+        state.hangarOpen = !state.hangarOpen;
+        document.getElementById('hangarModal').classList.toggle('hidden', !state.hangarOpen);
+        if (state.hangarOpen) renderHangarUI();
+    }
+
+    function renderHangarUI() {
+        document.getElementById('hangarCredits').textContent = `₡${state.credits}`;
+        const cur = SHIPS[state.currentShip];
+        document.getElementById('previewShipName').textContent = cur.name;
+        document.getElementById('previewShipStats').textContent = `속도 ${cur.speed} · 선체 ${cur.hull} · 실드 ${cur.shield} · 화력 ${cur.dmg}`;
+
+        const isOwnerDevice = localStorage.getItem('cosmic_omega_owner_key') === 'OWNER_GRANTED';
+        const isOmegaAllowed = isOwnerDevice || (state.omegaAllowedNames || []).includes(state.playerName);
+
+        const shipList = document.getElementById('shipList');
+        shipList.innerHTML = '';
+        SHIPS.forEach(s => {
+            const lockedOwnerShip = s.ownerOnly && !isOmegaAllowed;
+            if (s.ownerOnly && isOmegaAllowed && !state.ownedShips.includes(s.id)) {
+                state.ownedShips.push(s.id);
+            }
+            const owned = !lockedOwnerShip && state.ownedShips.includes(s.id);
+            const active = state.currentShip === s.id;
+            const row = document.createElement('div');
+            row.className = `flex justify-between items-center p-2 rounded-xl border text-xs ${s.ownerOnly ? 'bg-cyan-950/60 border-cyan-400' : active ? 'bg-sky-900/40 border-sky-400' : 'bg-slate-900/60 border-slate-800'}`;
+            row.innerHTML = `<div><div class="font-bold ${s.ownerOnly ? 'text-cyan-300' : ''}">${s.name}</div><div class="text-[10px] text-slate-400">화력 ${s.dmg} · 선체 ${s.hull}</div></div>`;
+            const btn = document.createElement('button');
+            btn.className = `px-2.5 py-1 rounded-lg text-[10px] font-bold ${lockedOwnerShip ? 'bg-slate-700 text-slate-400 cursor-not-allowed' : active ? 'bg-sky-500 text-white' : owned ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-amber-600 hover:bg-amber-500'}`;
+            btn.textContent = lockedOwnerShip ? '권한 없음' : active ? '탑승중' : owned ? '탑승' : `₡${s.price}`;
+            btn.onclick = () => {
+                if (lockedOwnerShip) return showToast('소유자 또는 허용된 플레이어만 사용할 수 있습니다.', true);
+                if (active) return;
+                if (owned) { state.currentShip = s.id; applyShipStats(false); renderHangarUI(); saveGame(true); }
+                else if (state.credits >= s.price) {
+                    state.credits -= s.price;
+                    state.ownedShips.push(s.id);
+                    state.currentShip = s.id;
+                    applyShipStats(true);
+                    renderHangarUI();
+                    saveGame(true);
+                    showToast(`${s.name} 구매 및 탑승 완료!`);
+                } else showToast('크레딧이 부족합니다.', true);
+            };
+            row.appendChild(btn);
+            shipList.appendChild(row);
+        });
+
+        // 소유자 컴퓨터에서만 표시되는 전용 기체 허용 관리 UI
+        if (isOwnerDevice) {
+            const adminBox = document.createElement('div');
+            adminBox.className = 'mt-2 p-2.5 rounded-xl bg-cyan-950/40 border border-cyan-500/40 space-y-1.5';
+            adminBox.innerHTML = `<div class="text-[10px] font-bold text-cyan-300">오메가 제로 허용 플레이어 관리</div>
+                <div class="flex gap-1">
+                    <input id="omegaAllowInput" type="text" placeholder="허용할 닉네임" class="flex-1 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-[10px] text-white">
+                    <button id="btnAllowOmega" class="px-2 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-[10px] font-bold">허용</button>
+                </div>
+                <div class="text-[9px] text-slate-400">허용됨: ${(state.omegaAllowedNames || []).join(', ') || '없음'}</div>`;
+            shipList.appendChild(adminBox);
+            adminBox.querySelector('#btnAllowOmega').onclick = () => {
+                const nm = adminBox.querySelector('#omegaAllowInput').value.trim();
+                if (!nm) return;
+                if (!state.omegaAllowedNames.includes(nm)) {
+                    state.omegaAllowedNames.push(nm);
+                    saveGame(true);
+                    showToast(`[${nm}]님에게 오메가 제로 사용을 허용했습니다.`);
+                    renderHangarUI();
+                }
+            };
+        }
+
+        const upList = document.getElementById('upgradeList');
+        upList.innerHTML = '';
+        [['engine', '엔진 출력'], ['fuel', '연료 탱크'], ['weapon', '무기 화력'], ['shield', '실드/선체']].forEach(([k, label]) => {
+            const lv = state.upgrades[k];
+            const cost = lv * 150;
+            const row = document.createElement('div');
+            row.className = 'flex justify-between items-center text-[11px]';
+            row.innerHTML = `<span>${label} Lv.${lv}</span>`;
+            const btn = document.createElement('button');
+            btn.className = 'px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-[10px] font-bold';
+            btn.textContent = `강화 ₡${cost}`;
+            btn.onclick = () => {
+                if (state.credits < cost) return showToast('크레딧이 부족합니다.', true);
+                state.credits -= cost;
+                state.upgrades[k]++;
+                applyShipStats(false);
+                renderHangarUI();
+                saveGame(true);
+            };
+            row.appendChild(btn);
+            upList.appendChild(row);
+        });
+
+        const swList = document.getElementById('specialWeaponList');
+        if (swList) {
+            swList.innerHTML = '';
+            if (!state.unlockedWeapons) state.unlockedWeapons = { plasma: false, emp: false };
+            [
+                { k: 'plasma', name: '트리플 플라즈마 (C키)', cost: 500 },
+                { k: 'emp', name: 'EMP 쇼크웨이브 (V키)', cost: 900 }
+            ].forEach(w => {
+                const unlocked = !!state.unlockedWeapons[w.k];
+                const row = document.createElement('div');
+                row.className = 'flex justify-between items-center text-[11px]';
+                row.innerHTML = `<span>${w.name}</span>`;
+                const btn = document.createElement('button');
+                btn.className = `px-2 py-0.5 rounded text-[10px] font-bold ${unlocked ? 'bg-emerald-600 text-white' : 'bg-purple-600 hover:bg-purple-500 text-white'}`;
+                btn.textContent = unlocked ? '해금됨' : `₡${w.cost}`;
+                btn.onclick = () => {
+                    if (unlocked) return;
+                    if (state.credits < w.cost) return showToast('크레딧이 부족합니다.', true);
+                    state.credits -= w.cost;
+                    state.unlockedWeapons[w.k] = true;
+                    showToast(`${w.name} 해금 완료!`);
+                    renderHangarUI();
+                    saveGame(true);
+                };
+                row.appendChild(btn);
+                swList.appendChild(row);
+            });
+        }
+
+        const bossList = document.getElementById('bossList');
+        bossList.innerHTML = '';
+        BOSSES.forEach(b => {
+            const ok = state.currentShip >= b.reqShip;
+            const row = document.createElement('div');
+            row.className = 'flex justify-between items-center text-[11px]';
+            row.innerHTML = `<span>${b.name} <span class="text-[9px] text-slate-400">(T${b.reqShip + 1}+)</span></span>`;
+            const btn = document.createElement('button');
+            btn.className = `px-2 py-0.5 rounded text-[10px] font-bold ${ok ? 'bg-rose-600 hover:bg-rose-500' : 'bg-slate-700 text-slate-400'}`;
+            btn.textContent = ok ? '도전' : '잠김';
+            btn.onclick = () => {
+                if (!ok) return showToast(`${SHIPS[b.reqShip].name} 이상 기체가 필요합니다.`, true);
+                spawnBoss(b.id);
+            };
+            row.appendChild(btn);
+            bossList.appendChild(row);
+        });
+
+        const resList = document.getElementById('resourceList');
+        resList.innerHTML = '';
+        RESOURCES.forEach(r => {
+            const cnt = state.inv[r.id] || 0;
+            const row = document.createElement('div');
+            row.className = 'flex justify-between items-center p-1.5 rounded-xl bg-slate-900/60 border border-slate-800 text-[11px]';
+            row.innerHTML = `<div><span class="font-bold" style="color:${r.color}">${r.name}</span> <span class="text-slate-400">x${cnt}</span><div class="text-[9px] text-slate-400">${r.effect}</div></div>`;
+            const acts = document.createElement('div');
+            acts.className = 'flex gap-1';
+            const uBtn = document.createElement('button');
+            uBtn.className = 'px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-[10px] font-bold';
+            uBtn.textContent = '사용';
+            uBtn.onclick = () => {
+                if ((state.inv[r.id] || 0) <= 0) return;
+                state.inv[r.id]--;
+                showToast(r.use());
+                renderHangarUI();
+                saveGame(true);
+            };
+            const sBtn = document.createElement('button');
+            sBtn.className = 'px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-500 text-[10px] font-bold';
+            sBtn.textContent = `판매 ₡${r.price}`;
+            sBtn.onclick = () => {
+                if ((state.inv[r.id] || 0) <= 0) return;
+                state.inv[r.id]--;
+                state.credits += r.price;
+                renderHangarUI();
+                saveGame(true);
+            };
+            acts.appendChild(uBtn); acts.appendChild(sBtn);
+            row.appendChild(acts);
+            resList.appendChild(row);
+        });
+    }
+
+    function sellAllResources() {
+        let total = 0;
+        RESOURCES.forEach(r => {
+            if (r.id === 'iron' || r.id === 'core') return;
+            const c = state.inv[r.id] || 0;
+            if (c > 0) { total += c * r.price; state.inv[r.id] = 0; }
+        });
+        if (total > 0) {
+            state.credits += total;
+            showToast(`희귀 자원 일괄 판매 완료! +₡${total}`);
+            renderHangarUI();
+            saveGame(true);
+        } else showToast('판매할 희귀 자원이 없습니다.');
+    }
+
+    // ====== 입력 (키보드 & 마우스/터치 드래그 시점 회전) ======
+    const keys = {};
+    window.addEventListener('keydown', e => {
+        if (e.target && e.target.tagName === 'INPUT') return;
+        const k = e.key.toLowerCase();
+        keys[k] = true;
+        if (k === 'tab') {
+            e.preventDefault();
+            document.getElementById('controlsModal').classList.toggle('hidden');
+            return;
+        }
+        if (e.ctrlKey && k === 's') { e.preventDefault(); saveGame(false); return; }
+        if (k === 'h') toggleHangar();
+        if (k === 'r') {
+            if (ship.fuel >= ship.maxFuel) return showToast('연료가 이미 가득 차 있습니다.');
+            if ((state.inv.core || 0) > 0) {
+                state.inv.core--;
+                ship.fuel = Math.min(ship.maxFuel, ship.fuel + ship.maxFuel * 0.4);
+                showToast('⚡ 에너지 코어를 사용하여 연료를 +40% 충전했습니다!');
+            } else {
+                const cost = 50;
+                if (state.credits >= cost) {
+                    state.credits -= cost;
+                    ship.fuel = Math.min(ship.maxFuel, ship.fuel + ship.maxFuel * 0.4);
+                    showToast(`⛽ 크레딧 ₡${cost}으로 연료를 +40% 충전했습니다!`);
+                } else {
+                    const shortage = cost - state.credits;
+                    state.credits = 0;
+                    state.debt = (state.debt || 0) + shortage;
+                    ship.fuel = Math.min(ship.maxFuel, ship.fuel + ship.maxFuel * 0.4);
+                    showToast(`💳 외상 ₡${shortage}으로 연료 충전! (추후 크레딧 획득 시 자동 상환)`, true);
+                }
+            }
+            saveGame(true);
+        }
+        if (k === 'e' && state.mode === 'planet') interactPlanet();
+        if (k === 'z' && state.mode === 'space' && !state.hangarOpen) fireLaser();
+        if (k === 'x' && state.mode === 'space' && !state.hangarOpen) {
+            if (ship.dodgeCd > 0) return showToast(`회전 회피 재사용 대기중 (${ship.dodgeCd.toFixed(1)}s)`, true);
+            ship.dodgeTimer = 0.55;
+            ship.dodgeCd = 2.0;
+            const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(ship.pitch, ship.yaw, 0, 'YXZ'));
+            ship.vel.addScaledVector(fwd, 95);
+            playTone(420, 0.18, 'triangle', 0.08);
+            showToast('🌀 회전 회피 발동! (무적)');
+        }
+        if (k === 'c' && state.mode === 'space' && !state.hangarOpen) firePlasma();
+        if (k === 'v' && state.mode === 'space' && !state.hangarOpen) fireEmp();
+        if (k === 'b' && state.mode === 'space' && !state.hangarOpen) fireSpecial();
+        if (k === 'f' && !state.hangarOpen) {
+            if (state.mode === 'space') {
+                const nearP = planets.find(p => p.pos.distanceTo(ship.pos) < p.r + 32);
+                if (nearP) landOnPlanet(nearP);
+            } else if (state.mode === 'planet') {
+                takeoffFromPlanet();
+            }
+        }
+    });
+    window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+    let isDragging = false, dragMoved = false, lastX = 0, lastY = 0;
+    canvas.addEventListener('mousedown', e => {
+        if (state.hangarOpen) return;
+        if (e.button === 0) { isDragging = true; dragMoved = false; lastX = e.clientX; lastY = e.clientY; }
+        if (e.button === 2 && state.mode === 'space') fireMissile();
+    });
+    window.addEventListener('mousemove', e => {
+        if (!isDragging || state.mode !== 'space' || state.hangarOpen) return;
+        const dx = e.clientX - lastX, dy = e.clientY - lastY;
+        if (Math.abs(dx) + Math.abs(dy) > 3) dragMoved = true;
+        ship.yaw -= dx * 0.004;
+        ship.pitch = clamp(ship.pitch - dy * 0.004, -1.2, 1.2);
+        lastX = e.clientX; lastY = e.clientY;
+    });
+    window.addEventListener('mouseup', e => {
+        if (e.button === 0 && isDragging) {
+            if (!dragMoved && !state.hangarOpen) {
+                if (state.mode === 'space') fireLaser();
+                else interactPlanet();
+            }
+            isDragging = false;
+        }
+    });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+    canvas.addEventListener('touchstart', e => {
+        if (e.touches.length === 1 && state.mode === 'space' && !state.hangarOpen) {
+            isDragging = true; lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
+        }
+    });
+    canvas.addEventListener('touchmove', e => {
+        if (isDragging && e.touches.length === 1 && state.mode === 'space' && !state.hangarOpen) {
+            const dx = e.touches[0].clientX - lastX, dy = e.touches[0].clientY - lastY;
+            ship.yaw -= dx * 0.005;
+            ship.pitch = clamp(ship.pitch - dy * 0.005, -1.2, 1.2);
+            lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
+        }
+    });
+    canvas.addEventListener('touchend', () => { isDragging = false; });
+
+    window.addEventListener('resize', () => {
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        spaceCam.aspect = window.innerWidth / window.innerHeight;
+        spaceCam.updateProjectionMatrix();
+        planetCam.aspect = window.innerWidth / window.innerHeight;
+        planetCam.updateProjectionMatrix();
+    });
+
+    // ====== 레이더 & HUD ======
+    const radarCtx = document.getElementById('radarCanvas').getContext('2d');
+    function drawRadar() {
+        radarCtx.clearRect(0, 0, 128, 128);
+        radarCtx.strokeStyle = 'rgba(56,189,248,0.25)';
+        radarCtx.beginPath(); radarCtx.arc(64, 64, 58, 0, Math.PI * 2); radarCtx.stroke();
+        const scale = 58 / state.radarRange;
+        const plot = (pos, color, sz = 2.5) => {
+            const dx = (pos.x - ship.pos.x) * scale;
+            const dz = (pos.z - ship.pos.z) * scale;
+            if (dx * dx + dz * dz > 58 * 58) return;
+            radarCtx.fillStyle = color;
+            radarCtx.beginPath(); radarCtx.arc(64 + dx, 64 + dz, sz, 0, Math.PI * 2); radarCtx.fill();
+        };
+        planets.forEach(p => plot(p.pos, '#38bdf8', 3.5));
+        hazards.forEach(h => plot(h.pos, '#f43f5e', 2));
+        if (activeBoss) plot(activeBoss.pos, '#fb7185', 4.5);
+        if (state.pvpEnabled) {
+            for (const p of onlinePlayers.values()) plot(p.pos, '#facc15', 3.5);
+        }
+        radarCtx.fillStyle = '#4ade80';
+        radarCtx.beginPath(); radarCtx.arc(64, 64, 3, 0, Math.PI * 2); radarCtx.fill();
+    }
+
+    // ====== 메인 루프 ======
+    let lastTime = performance.now();
+    function loop(now) {
+        requestAnimationFrame(loop);
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+
+        if (state.hangarOpen) {
+            hangarMesh.rotation.y += dt * 0.8;
+            hangarRenderer.render(hangarScene, hangarCam);
+        }
+
+        if (state.mode === 'space' && !state.hangarOpen) {
+            const maxSpd = SHIPS[state.currentShip].speed + state.bonusSpeed + (state.upgrades.engine - 1) * 8;
+            const isBoosting = !!(keys['shift'] && ship.fuel > 0);
+            const boost = isBoosting ? 2.15 : 1.0;
+            const forward = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(ship.pitch, ship.yaw, 0, 'YXZ'));
+            const right = new THREE.Vector3(1, 0, 0).applyEuler(new THREE.Euler(0, ship.yaw, 0, 'YXZ'));
+            const accel = new THREE.Vector3();
+            let thrusting = false;
+            if (keys['w']) { accel.add(forward); thrusting = true; }
+            if (keys['s']) { accel.sub(forward); thrusting = true; }
+            if (keys['a']) { ship.yaw += 1.6 * dt; }
+            if (keys['d']) { ship.yaw -= 1.6 * dt; }
+            if (keys['q']) { accel.y += 0.8; thrusting = true; }
+            if (keys['e']) { accel.y -= 0.8; thrusting = true; }
+
+            if (thrusting && ship.fuel > 0) {
+                const use = (isBoosting ? 8.5 : 2.1) * dt;
+                ship.fuel = Math.max(0, ship.fuel - use);
+                ship.vel.addScaledVector(accel.normalize(), maxSpd * boost * dt * (isBoosting ? 2.1 : 1.6));
+            } else {
+                ship.vel.multiplyScalar(keys[' '] ? 0.88 : 0.96);
+            }
+            if (ship.vel.length() > maxSpd * boost) ship.vel.setLength(maxSpd * boost);
+            ship.pos.addScaledVector(ship.vel, dt);
+
+            // 부스터 공기흐름 이펙트 & FOV 연출
+            const showBoostFx = isBoosting && thrusting;
+            boostAuraGroup.visible = showBoostFx;
+            if (showBoostFx) {
+                const pulse = 1 + Math.sin(now * 0.035) * 0.1;
+                boostCone.scale.set(pulse, pulse, 1 + Math.sin(now * 0.045) * 0.14);
+                boostRings.forEach((ring, i) => {
+                    const t = ((now * 0.0028) + i / boostRings.length) % 1;
+                    ring.position.z = -3.4 + t * 6.2;
+                    const s = 0.72 + t * 0.65;
+                    ring.scale.set(s, s, 1);
+                    ring.material.opacity = Math.sin(t * Math.PI) * 0.58;
+                });
+                boostStreaks.forEach(st => {
+                    const t = ((now * 0.001 * (st.speed * 0.25)) + st.phase) % 1;
+                    st.mesh.position.z = -4.2 + t * 8.2;
+                    st.mesh.material.opacity = Math.sin(t * Math.PI) * 0.65;
+                });
+            }
+            const targetFov = showBoostFx ? 76 : 65;
+            if (Math.abs(spaceCam.fov - targetFov) > 0.05) {
+                spaceCam.fov += (targetFov - spaceCam.fov) * Math.min(1, dt * 8);
+                spaceCam.updateProjectionMatrix();
+            }
+
+            ship.fireCd = Math.max(0, ship.fireCd - dt);
+            ship.missileCd = Math.max(0, ship.missileCd - dt);
+            ship.plasmaCd = Math.max(0, ship.plasmaCd - dt);
+            ship.empCd = Math.max(0, ship.empCd - dt);
+            ship.specialCd = Math.max(0, ship.specialCd - dt);
+            ship.dodgeCd = Math.max(0, ship.dodgeCd - dt);
+            if (ship.dodgeTimer > 0) ship.dodgeTimer = Math.max(0, ship.dodgeTimer - dt);
+
+            playerShipMesh.position.copy(ship.pos);
+            playerShipMesh.rotation.order = 'YXZ';
+            playerShipMesh.rotation.y = ship.yaw;
+            playerShipMesh.rotation.x = ship.pitch;
+            playerShipMesh.rotation.z = ship.dodgeTimer > 0 ? (1 - ship.dodgeTimer / 0.55) * Math.PI * 2 : 0;
+
+            const camOff = new THREE.Vector3(0, 9.5, 20).applyEuler(new THREE.Euler(ship.pitch, ship.yaw, 0, 'YXZ'));
+            spaceCam.position.copy(ship.pos).add(camOff);
+            const lookTarget = ship.pos.clone().add(new THREE.Vector3(0, 4.5, -25).applyEuler(new THREE.Euler(ship.pitch, ship.yaw, 0, 'YXZ')));
+            spaceCam.lookAt(lookTarget);
+
+            ensureChunks();
+
+            // 행성 근접 착륙 프롬프트
+            const nearP = planets.find(p => p.pos.distanceTo(ship.pos) < p.r + 32);
+            const badge = document.getElementById('promptBadge');
+            if (nearP) {
+                badge.classList.remove('hidden');
+                badge.textContent = `F 키를 눌러 [${nearP.biome.name}] 행성에 착륙`;
+            } else badge.classList.add('hidden');
+
+            // 인커젼 업데이트
+            if (incursion) {
+                incursion.t += dt;
+                // 인커젼 전 주황 파동 확산
+                if (incursion.orangeWaves) {
+                    incursion.orangeWaves.forEach(w => {
+                        const wt = incursion.t - w.delay;
+                        if (wt > 0) {
+                            const s = 1 + wt * 3.8;
+                            w.mesh.scale.set(s, s, s);
+                            w.mesh.material.opacity = Math.max(0, 0.9 - wt * 0.45);
+                        }
+                    });
+                }
+
+                // 충돌 대기(주황 파동) 이후 이동 및 찌그러짐
+                if (!incursion.colliding) {
+                    incursion.p1.position.lerp(incursion.center, dt * 0.45);
+                    incursion.p2.position.lerp(incursion.center, dt * 0.45);
+                    incursion.p1.rotation.y += dt * 1.4;
+                    incursion.p2.rotation.y -= dt * 1.6;
+                    if (incursion.riftRing) {
+                        incursion.riftRing.rotation.z += dt * 2.5;
+                        incursion.riftRing.rotation.x += dt * 1.2;
+                        const rs = 1 + Math.sin(incursion.t * 8) * 0.18;
+                        incursion.riftRing.scale.set(rs, rs, rs);
+                    }
+                    if (incursion.p1.position.distanceTo(incursion.p2.position) < 42) {
+                        incursion.colliding = true;
+                        incursion.crushT = 0;
+                    }
+                } else {
+                    // 충돌하면서 찌그러지고 작아지며 사라짐
+                    incursion.crushT += dt;
+                    const p = Math.min(1, incursion.crushT / 1.1);
+                    const squashXZ = 1 + Math.sin(p * Math.PI) * 0.55 - p * 0.95;
+                    const squashY = Math.max(0.05, 1 - p * 0.95);
+                    incursion.p1.scale.set(Math.max(0.05, squashXZ), squashY, Math.max(0.05, squashXZ));
+                    incursion.p2.scale.set(Math.max(0.05, squashXZ), squashY, Math.max(0.05, squashXZ));
+                    incursion.p1.position.lerp(incursion.center, dt * 6);
+                    incursion.p2.position.lerp(incursion.center, dt * 6);
+
+                    if (incursion.crushT >= 1.1) {
+                        spawnIncursionExplosion(incursion.center.clone());
+                        spaceScene.remove(incursion.p1); spaceScene.remove(incursion.p2);
+                        if (incursion.riftRing) spaceScene.remove(incursion.riftRing);
+                        if (incursion.orangeWaves) incursion.orangeWaves.forEach(w => spaceScene.remove(w.mesh));
+                        // 파괴된 방문 행성 목록 및 방문 기록에서 제거
+                        visitedSet.delete(incursion.p1Obj.id);
+                        visitedSet.delete(incursion.p2Obj.id);
+                        state.visitedPlanets = visitedSet.size;
+                        for (let i = planets.length - 1; i >= 0; i--) {
+                            if (planets[i] === incursion.p1Obj || planets[i] === incursion.p2Obj) planets.splice(i, 1);
+                        }
+                        const banner = document.getElementById('incursionBanner');
+                        if (banner) banner.classList.add('hidden');
+                        if (ship.pos.distanceTo(incursion.center) < 160) damagePlayer(35);
+                        showToast('💥 인커젼 대폭발! 방문했던 두 행성이 파괴되었습니다!', true);
+                        playTone(90, 0.7, 'sawtooth', 0.14);
+                        incursion = null;
+                    }
+                }
+            }
+
+            // 보스 업데이트
+            if (activeBoss) {
+                activeBoss.angle += dt;
+                activeBoss.mesh.rotation.y += dt * 0.6;
+                activeBoss.cd -= dt;
+                if (activeBoss.cd <= 0) {
+                    activeBoss.cd = 1.4;
+                    const count = activeBoss.pattern === 'spread' ? 5 : activeBoss.pattern === 'spiral' ? 3 : 8;
+                    for (let k = 0; k < count; k++) {
+                        const ang = (Math.PI * 2 * k) / count + activeBoss.angle;
+                        const dir = new THREE.Vector3(Math.cos(ang), 0, Math.sin(ang));
+                        const m = new THREE.Mesh(new THREE.SphereGeometry(0.8, 6, 6), new THREE.MeshBasicMaterial({ color: activeBoss.color }));
+                        m.position.copy(activeBoss.pos);
+                        spaceScene.add(m);
+                        projectiles.push({ mesh: m, pos: m.position, vel: dir.multiplyScalar(95), life: 3.0, fromPlayer: false, dmg: activeBoss.dmg });
+                    }
+                }
+                document.getElementById('hudBossHpText').textContent = `${Math.ceil(activeBoss.curHp)}/${activeBoss.hp}`;
+                document.getElementById('hudBossHpBar').style.width = `${(activeBoss.curHp / activeBoss.hp) * 100}%`;
+            }
+
+            // 투사체 업데이트
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                const pr = projectiles[i];
+                pr.life -= dt;
+                pr.pos.addScaledVector(pr.vel, dt);
+                let remove = pr.life <= 0;
+                if (pr.fromPlayer && !remove) {
+                    if (activeBoss && pr.pos.distanceTo(activeBoss.pos) < 14) {
+                        activeBoss.curHp -= pr.dmg;
+                        remove = true;
+                        if (activeBoss.curHp <= 0) {
+                            state.credits += activeBoss.reward;
+                            showToast(`🏆 보스 [${activeBoss.name}] 격파! +₡${activeBoss.reward}`);
+                            spaceScene.remove(activeBoss.mesh); activeBoss = null;
+                            document.getElementById('hudBossBarWrap').classList.add('hidden');
+                        }
+                    }
+                    for (let j = hazards.length - 1; j >= 0 && !remove; j--) {
+                        const h = hazards[j];
+                        const hitDist = h.type === 'alien' ? 24 : 6;
+                        if ((h.type === 'alien' || h.type === 'asteroid') && pr.pos.distanceTo(h.pos) < hitDist) {
+                            h.hp -= pr.dmg;
+                            remove = true;
+                            if (h.type === 'alien') spawnExplosion(pr.pos.clone(), h.hp <= 0 ? 2.2 : 1.0);
+                            if (h.hp <= 0) {
+                                state.credits += h.type === 'alien' ? 180 : 30;
+                                spaceScene.remove(h.mesh); hazards.splice(j, 1);
+                            }
+                        }
+                    }
+                    // 온라인 플레이어 PvP 공격 판정
+                    if (state.pvpEnabled && !remove && firebaseReady && fbSetDoc) {
+                        for (const p of onlinePlayers.values()) {
+                            if (pr.pos.distanceTo(p.pos) < 6) {
+                                remove = true;
+                                const hitId = `${myUid}_${Date.now()}_${Math.floor(Math.random()*999)}`;
+                                fbSetDoc(fbDoc(db, 'artifacts', fbAppId, 'public', 'data', 'hits', hitId), {
+                                    targetId: p.id,
+                                    attackerName: state.playerName,
+                                    dmg: Math.round(pr.dmg),
+                                    ts: Date.now()
+                                }).catch(() => {});
+                                showToast(`🎯 ${p.name}에게 ${Math.round(pr.dmg)} 데미지!`);
+                                break;
+                            }
+                        }
+                    }
+                } else if (!pr.fromPlayer && !remove && pr.pos.distanceTo(ship.pos) < 3.5) {
+                    damagePlayer(pr.dmg);
+                    remove = true;
+                }
+                if (remove) {
+                    spaceScene.remove(pr.mesh);
+                    projectiles.splice(i, 1);
+                }
+            }
+
+            drawRadar();
+            renderer.render(spaceScene, spaceCam);
+        } else if (state.mode === 'planet') {
+            let move = 0;
+            if (keys['w']) move += 1;
+            if (keys['s']) move -= 1;
+            if (keys['a']) rover.yaw += 2.2 * dt;
+            if (keys['d']) rover.yaw -= 2.2 * dt;
+            if (move !== 0) {
+                const dir = new THREE.Vector3(-Math.sin(rover.yaw), 0, -Math.cos(rover.yaw));
+                rover.pos.addScaledVector(dir, move * 22 * dt);
+                if (rover.pos.length() > 86) rover.pos.setLength(86);
+            }
+            roverMesh.position.copy(rover.pos);
+            roverMesh.rotation.y = rover.yaw;
+            const camOff = new THREE.Vector3(Math.sin(rover.yaw) * 14, 9, Math.cos(rover.yaw) * 14);
+            planetCam.position.copy(rover.pos).add(camOff);
+            planetCam.lookAt(rover.pos.x, 1.5, rover.pos.z);
+
+            // 생물 배회
+            planetCreatures.forEach(c => {
+                c.timer -= dt;
+                if (c.timer <= 0) { c.timer = 2 + Math.random() * 2; c.angle += (Math.random() - 0.5) * 2; }
+                c.mesh.position.x += Math.cos(c.angle) * 3.5 * dt;
+                c.mesh.position.z += Math.sin(c.angle) * 3.5 * dt;
+                c.mesh.rotation.y = -c.angle + Math.PI / 2;
+            });
+
+            // 채굴 레이저 빔 & 파티클 업데이트
+            for (let i = miningBeams.length - 1; i >= 0; i--) {
+                const b = miningBeams[i];
+                b.life -= dt;
+                b.mesh.material.opacity = Math.max(0, b.life / 0.28);
+                if (b.life <= 0) {
+                    planetScene.remove(b.mesh);
+                    miningBeams.splice(i, 1);
+                }
+            }
+            for (let i = miningParticles.length - 1; i >= 0; i--) {
+                const p = miningParticles[i];
+                p.life -= dt;
+                p.vel.y -= 18 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.mesh.material.opacity = Math.max(0, p.life / 0.45);
+                if (p.life <= 0) {
+                    planetScene.remove(p.mesh);
+                    miningParticles.splice(i, 1);
+                }
+            }
+
+            renderer.render(planetScene, planetCam);
+        }
+
+        // HUD 업데이트
+        if (state.debt > 0 && state.credits > 0) {
+            const pay = Math.min(state.credits, state.debt);
+            state.credits -= pay;
+            state.debt -= pay;
+            showToast(`💸 외상 ₡${pay} 자동 상환 완료! (남은 외상: ₡${state.debt})`);
+        }
+        document.getElementById('hudShipName').textContent = SHIPS[state.currentShip].name;
+        document.getElementById('hudCredits').textContent = state.debt > 0 ? `₡${state.credits} (외상 ₡${state.debt})` : `₡${state.credits}`;
+        document.getElementById('hudHullText').textContent = `${Math.ceil(ship.hull)}/${ship.maxHull}`;
+        document.getElementById('hudHullBar').style.width = `${clamp((ship.hull / ship.maxHull) * 100, 0, 100)}%`;
+        document.getElementById('hudFuelText').textContent = `${Math.ceil(ship.fuel)}/${ship.maxFuel}`;
+        document.getElementById('hudFuelBar').style.width = `${clamp((ship.fuel / ship.maxFuel) * 100, 0, 100)}%`;
+        document.getElementById('hudSpeed').textContent = `속도: ${Math.round(ship.vel.length())}`;
+        document.getElementById('hudPlanets').textContent = `방문 행성: ${state.visitedPlanets}`;
+    }
+
+    // ====== 전체 채팅 기록 저장 & 렌더링 ======
+    let allChatHistory = [];
+    function loadLocalChatHistory() {
+        try {
+            const raw = localStorage.getItem('cosmic_explorer_chat_history');
+            if (raw) allChatHistory = JSON.parse(raw) || [];
+        } catch (e) { allChatHistory = []; }
+    }
+    function saveLocalChatHistory(list) {
+        try {
+            localStorage.setItem('cosmic_explorer_chat_history', JSON.stringify(list));
+        } catch (e) {}
+    }
+    function formatMsgTime(ts) {
+        if (!ts) return '';
+        const d = new Date(ts);
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+    function renderChatMessages() {
+        const chatBoxEl = document.getElementById('chatMessages');
+        const logListEl = document.getElementById('chatLogList');
+        if (!chatBoxEl) return;
+        chatBoxEl.innerHTML = '';
+        allChatHistory.forEach(m => {
+            const div = document.createElement('div');
+            div.className = 'leading-snug break-all';
+            const t = formatMsgTime(m.ts);
+            div.innerHTML = `<span class="text-slate-500 text-[9px] mr-1">${t}</span><span class="text-sky-400 font-bold">${m.name || '익명'}:</span> <span class="text-slate-200">${(m.text || '').replace(/</g, '&lt;')}</span>`;
+            chatBoxEl.appendChild(div);
+        });
+        chatBoxEl.scrollTop = chatBoxEl.scrollHeight;
+
+        if (logListEl) {
+            logListEl.innerHTML = '';
+            if (allChatHistory.length === 0) {
+                logListEl.innerHTML = '<div class="text-slate-400 text-center py-6">아직 저장된 메시지가 없습니다.</div>';
+            } else {
+                allChatHistory.forEach(m => {
+                    const row = document.createElement('div');
+                    row.className = 'p-2 rounded-xl bg-slate-900/70 border border-slate-800 break-all';
+                    const t = m.ts ? new Date(m.ts).toLocaleString('ko-KR') : '';
+                    row.innerHTML = `<div class="flex justify-between items-center mb-0.5"><span class="text-sky-400 font-bold">${m.name || '익명'}</span><span class="text-[10px] text-slate-500">${t}</span></div><div class="text-slate-200">${(m.text || '').replace(/</g, '&lt;')}</div>`;
+                    logListEl.appendChild(row);
+                });
+                logListEl.scrollTop = logListEl.scrollHeight;
+            }
+        }
+    }
+    loadLocalChatHistory();
+    renderChatMessages();
+
+    document.getElementById('btnChatLog').onclick = () => {
+        renderChatMessages();
+        document.getElementById('chatLogModal').classList.remove('hidden');
+    };
+    document.getElementById('btnCloseChatLog').onclick = () => {
+        document.getElementById('chatLogModal').classList.add('hidden');
+    };
+
+    // 실시간 채팅 전송
+    function sendChatMessage() {
+        const input = document.getElementById('chatInput');
+        const text = input.value.trim();
+        if (!text) return;
+        input.value = '';
+        const msgObj = { name: state.playerName || '나', text, ts: Date.now() };
+        if (firebaseReady && fbSetDoc && state.playerName) {
+            const msgId = `${myUid}_${msgObj.ts}`;
+            fbSetDoc(fbDoc(db, 'artifacts', fbAppId, 'public', 'data', 'chat', msgId), msgObj).catch(() => {});
+        } else {
+            allChatHistory.push(msgObj);
+            saveLocalChatHistory(allChatHistory);
+            renderChatMessages();
+        }
+    }
+    document.getElementById('btnSendChat').onclick = sendChatMessage;
+    document.getElementById('chatInput').addEventListener('keydown', e => {
+        if (e.key === 'Enter') sendChatMessage();
+    });
+
+    // ====== 시작 모달 & 게임 초기화 ======
+    loadGame();
+    if (state.playerName) {
+        document.getElementById('playerNameInput').value = state.playerName;
+    }
+
+    function startGame() {
+        const input = document.getElementById('playerNameInput');
+        const name = input.value.trim();
+        if (!name) {
+            showToast('파일럿 이름을 먼저 입력해주세요!', true);
+            input.focus();
+            return;
+        }
+        state.playerName = name;
+        if (!localStorage.getItem('cosmic_omega_owner_key')) {
+            localStorage.setItem('cosmic_omega_owner_key', 'OWNER_GRANTED');
+        }
+        saveGame(true);
+        document.getElementById('nameModal').classList.add('hidden');
+        ensureChunks();
+        initOnlineMultiplayer();
+        showToast(`${name}님, 우주에 오신 것을 환영합니다!`);
+    }
+
+    document.getElementById('btnStartGame').onclick = startGame;
+    document.getElementById('playerNameInput').addEventListener('keydown', e => {
+        if (e.key === 'Enter') startGame();
+    });
+
+    // 20초마다 자동 저장
+    setInterval(() => {
+        if (state.playerName) saveGame(true);
+    }, 20000);
+
+    ensureChunks();
+    requestAnimationFrame(loop);
+    </script>
+</body>
+</html>
